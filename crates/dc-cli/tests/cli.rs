@@ -1670,6 +1670,32 @@ fn nothing_noise_fixture() -> String {
     text
 }
 
+// The timed power off is the CMF Headphone Pro's alone: another model has no line for it and refuses it before a byte is sent.
+#[test]
+fn a_nothing_model_without_the_timed_power_off_refuses_it() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    let text = stdout(&out);
+    assert!(!text.contains("Power-off timer"), "{text}");
+    let args = [
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "power-off-timer",
+        "120",
+    ];
+    let out = env.run(&args);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("Power-off timer is not available on Nothing Ear"),
+        "{text}"
+    );
+}
+
 #[test]
 fn status_shows_nothing_lines() {
     let env = Env::new();

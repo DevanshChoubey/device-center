@@ -12,7 +12,7 @@
 use dc_api::nothing::{
     BASS_LEVEL_UNKNOWN, EnhancedBass, NOTHING_MAX_GAIN, NothingAction, NothingControl,
     NothingCurve, NothingEq, NothingFeature, NothingGesture, NothingHosts, NothingNoise,
-    NothingPress, NothingReadings, NothingSetting,
+    NothingPress, NothingReadings, NothingSetting, POWER_OFF_MINUTES,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
@@ -31,6 +31,7 @@ const BASS_LEVEL: &str = "Bass level";
 const SPATIAL: &str = "Spatial audio";
 const IN_EAR: &str = "In-ear detection";
 const LATENCY: &str = "Low latency";
+const POWER_OFF: &str = "Turn off after";
 const MULTIPOINT: &str = "Multipoint";
 const CURVE: &str = "Custom EQ";
 const GESTURES: &str = "Gestures";
@@ -121,6 +122,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         }),
         NothingSetting::Multipoint,
     );
+    power_off(&mut k, n);
     gestures(&mut k, n);
     paired(&mut k, n, headphones);
     if let Some(reason) = no_settings(n) {
@@ -129,6 +131,29 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         k.values_only(ONLY_SHOWN);
     }
     Some(k.finish())
+}
+
+/// After how long the headphones turn themselves off. The maker's app has these five and no "never".
+fn power_off(k: &mut Kit<'_>, n: &NothingReadings) {
+    if missing(k, n, NothingFeature::PowerOff, POWER_OFF, &n.power_off) {
+        return;
+    }
+    let said = |minutes: &u16| format!("{minutes} minutes");
+    let options: Vec<_> = POWER_OFF_MINUTES.iter().map(|m| (said(m), *m)).collect();
+    k.choice(POWER_OFF, &n.power_off, &options, said, |m| {
+        set(NothingSetting::PowerOffTime(m))
+    });
+    if let Some(before) = n.power_off_before {
+        let label = format!("Put back: {}", said(&before));
+        k.choice(
+            "Turn off after, before the first change",
+            &n.power_off,
+            &[(label.as_str(), before)],
+            said,
+            |_| set(NothingSetting::PutBackPowerOffTime),
+        )
+        .offer();
+    }
 }
 
 fn set(setting: NothingSetting) -> Setting {
@@ -150,6 +175,7 @@ fn no_settings(n: &NothingReadings) -> Option<&str> {
         why(&n.eq_preset),
         why(&n.enhanced_bass),
         why(&n.low_latency),
+        why(&n.power_off),
         why(&n.in_ear_detection),
         why(&n.spatial_audio),
         why(&n.multipoint),
@@ -195,6 +221,7 @@ fn only_shown(n: &NothingReadings) -> bool {
         (F::Eq, has(&n.eq_preset)),
         (F::Bass, has(&n.enhanced_bass)),
         (F::Latency, has(&n.low_latency)),
+        (F::PowerOff, has(&n.power_off)),
         (F::InEar, has(&n.in_ear_detection)),
         (F::Spatial, has(&n.spatial_audio)),
         (F::Multipoint, has(&n.multipoint)),

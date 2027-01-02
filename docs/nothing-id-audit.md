@@ -316,7 +316,6 @@ Names and values: LikelyLucid/nothing-headphone-cli `commands.py` L123-284, comm
 | `0xF002` | `SET_FIND_DEVICE` | rings the buds |
 | `0xF008` | `SET_HIGH_VOLUME_GAIN_LEVEL` | raises the volume limit |
 | `0xF00A` | `SET_UTC_TIME` | sets the device clock (owner ruling 3) |
-| `0xF00B` | `SET_AUTO_POWER_OFF_TIME` | powers the device off after a time |
 | `0xF00E` | `SET_NOISE_REDUCTION_CONFIGURATION` | noise cancelling tuning |
 | `0xF012` | `SET_CALIBRATION` | calibration |
 | `0xF013` | `SET_CALIBRATION_FORCE` | calibration |
@@ -390,3 +389,17 @@ all of it ends within the same 5 s.
 - ear-web's issue list was read in full (181 issues) on 2026-12-21. Issue 54 says that low latency goes
   back to off at every connection on the Buds Pro 2: the buds do that, and we show what they report.
   None of the others has bytes that change a row here.
+
+## The timed power off of the CMF Headphone Pro (`C011`, `F00B`)
+
+Opened by the owner on 2027-01-02 (relayed by the coordinator). PairFree `67877f47`, a reading of Nothing X 3.4.15's Dart code
+(**official**): `docs/nothing/PROTOCOL.md` L313-L314 and `NothingSession.kt` L211, L606-L611. `C011` answers `[mode, minutes, low
+byte first]`, mode 0 shut down or 1 standby; `F00B` takes the same. Half an hour to four hours (30, 60, 120, 180, 240); the source
+has no "never", so none is offered. The mode read is sent back unchanged. Read right before a change, the value from before the
+first one is kept on this computer and offered as "Put back" (`dcx`: `power-off-timer-put-back`), and a change counts only when it
+is read back. Another number or mode is not shown as a value and not written over. **Nobody is known to have tried it**; the app and
+`dcx` say so.
+
+**Readings disagree for the two Headphone (a)** (`B186`, `B198`): their rows of the maker's list, as PairFree copies it
+(`data/nothing/devices.json`), have `power_off_time`, and the reading of the app says that only the CMF Headphone Pro's has
+`powerOffTime`. They stay closed.

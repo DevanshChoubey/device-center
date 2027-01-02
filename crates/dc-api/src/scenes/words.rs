@@ -437,7 +437,9 @@ fn nothing(setting: NothingSetting) -> Words {
         NothingSetting::PersonalizedAnc(_)
         | NothingSetting::InEarDetection(_)
         | NothingSetting::Multipoint(_)
-        | NothingSetting::Gesture(_) => other(),
+        | NothingSetting::Gesture(_)
+        | NothingSetting::PowerOffTime(_)
+        | NothingSetting::PutBackPowerOffTime => other(),
     }
 }
 

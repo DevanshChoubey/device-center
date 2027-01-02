@@ -28,7 +28,7 @@ const LOCK_WAIT: Duration = Duration::from_millis(500);
 const STRENGTHS: &str = "noise-strengths.json";
 /// What a tap or hold of Edifier earbuds did before this app first changed it.
 const TAPS: &str = "edifier-taps.json";
-const TIMERS: &str = "edifier-timers.json";
+const TIMERS: &str = "power-off-timers.json";
 /// More than every curve of many devices takes.
 const LIMIT: usize = 256 * 1024;
 

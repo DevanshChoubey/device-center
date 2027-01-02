@@ -20,6 +20,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- The power-off timer of the CMF Headphone Pro: read, changed and put back, in the app and `dcx`. Not checked on a real device.
 - The automatic power-off timer of the Edifier earbuds and headphones that name one: read, changed and put back, in the app and `dcx`. Not checked on a real device.
 - Soundcore A30i, Life Note C and Life Q20+: batteries and settings as they report them; noise control can be changed on the A30i and the Life Q20+. Not checked on a real device.
 - Edifier earbuds from the maker's list that say what their taps and holds are: touch controls are shown and can be changed, in the app and `dcx`. Not checked on a real device.

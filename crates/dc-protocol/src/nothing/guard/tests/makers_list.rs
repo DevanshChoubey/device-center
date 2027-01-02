@@ -13,6 +13,8 @@ pub(super) struct Row {
     pub(super) dual_restarts: bool,
     pub(super) dirac_opteo: bool,
     pub(super) bass: bool,
+    /// `power_off_time`.
+    pub(super) power_off: bool,
     /// Q of the middle and the frequency of the treble, times 100.
     pub(super) curve: (u32, u32),
     /// Device, button, gesture and the operations the app lets the user pick.
@@ -22,6 +24,19 @@ pub(super) struct Row {
 // provenance: derived-doc: Nothing X 3.10.5 `ear_white_list.json`, published by Omega-Destroyer/PairFree `data/nothing/devices.json`
 // (commit 629c1344, read 2026-12-25; `bass`: 67877f47, 2026-12-29). Written by a script that read that file, not from our tables.
 pub(super) const LIST: &[Row] = &[
+    // Its controls are not copied: nothing of them is opened on this row (67877f47, L3686-L3839, read 2027-01-02).
+    Row {
+        id: 0xB175,
+        low_latency: true,
+        ear_detection: false,
+        dual: true,
+        dual_restarts: false,
+        dirac_opteo: true,
+        bass: false,
+        power_off: true,
+        curve: (70, 350_000),
+        controls: &[],
+    },
     Row {
         id: 0xB181,
         low_latency: true,
@@ -30,6 +45,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (0, 0),
         controls: &[
             (2, 1, 3, &[0x01, 0x08, 0x09, 0x0B]),
@@ -44,6 +60,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: true,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B]),
@@ -60,6 +77,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (66, 350_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B]),
@@ -76,6 +94,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: true,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
@@ -93,6 +112,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
@@ -109,6 +129,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: true,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x08, 0x09, 0x0B, 0x1F]),
@@ -125,6 +146,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x02, 0x08, 0x09, 0x0B]),
@@ -141,6 +163,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: true,
         dirac_opteo: false,
         bass: true,
+        power_off: false,
         curve: (70, 690_000),
         controls: &[
             (6, 1, 2, &[0x08, 0x09, 0x0B]),
@@ -156,6 +179,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: true,
         dirac_opteo: true,
         bass: true,
+        power_off: false,
         curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B]),
@@ -172,6 +196,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: true,
         dirac_opteo: true,
         bass: true,
+        power_off: false,
         curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
@@ -195,6 +220,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: true,
         bass: true,
+        power_off: false,
         curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
@@ -211,6 +237,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: true,
         dirac_opteo: true,
         bass: true,
+        power_off: false,
         curve: (70, 690_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x02, 0x08, 0x09, 0x0B, 0x1F]),
@@ -234,6 +261,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: true,
+        power_off: true,
         curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F, 0x20, 0x22]),
@@ -249,6 +277,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: true,
+        power_off: true,
         curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F, 0x20, 0x22]),
@@ -264,6 +293,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: false,
         bass: false,
+        power_off: false,
         curve: (70, 350_000),
         controls: &[
             (6, 10, 1, &[0x01, 0x0A, 0x0B, 0x18, 0x1D, 0x1F]),
@@ -279,6 +309,7 @@ pub(super) const LIST: &[Row] = &[
         dual_restarts: false,
         dirac_opteo: true,
         bass: true,
+        power_off: false,
         curve: (70, 340_000),
         controls: &[
             (2, 1, 2, &[0x01, 0x08, 0x09, 0x0B, 0x1F]),

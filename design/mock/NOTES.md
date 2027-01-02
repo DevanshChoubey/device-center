@@ -2635,6 +2635,13 @@ after": "Never" and the minutes of the menu that the earbuds name. After a chang
 the chip "Put back: {what it was}", as for a tap. Scenes `edifier-timer` and `edifier-timer-before` (`brands/edifier.js`),
 picture `review/edifier-timer-before.png`.
 
+## Power-off timer on the CMF Headphone Pro (proposed 2027-01-02, not approved yet)
+
+Opened by the owner on 2027-01-02, relayed by the coordinator. In "Controls" a chip row "Turn off after" with the five times of
+the maker's app (30, 60, 120, 180 and 240 minutes; it has no "never"), and after a change "Turn off after, before the first
+change" with "Put back: {what it was}". Scenes `nothing-cmf-timer` and `nothing-cmf-timer-before` (`brands/nothing.js`), picture
+`review/nothing-cmf-timer-before.png`.
+
 ## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation.**

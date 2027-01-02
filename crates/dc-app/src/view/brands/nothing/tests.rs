@@ -680,6 +680,7 @@ fn a_model_with_no_checked_command_says_so() {
         unknown(&mut n.eq_preset);
         unknown(&mut n.enhanced_bass);
         unknown(&mut n.low_latency);
+        unknown(&mut n.power_off);
         unknown(&mut n.in_ear_detection);
         unknown(&mut n.spatial_audio);
         unknown(&mut n.multipoint);
@@ -777,4 +778,34 @@ fn no_page_without_a_model() {
     let mut s = device(EAR);
     s.model = None;
     assert_eq!(page(&s, &Writes::new(), &now()), None);
+}
+
+// design/mock/brands/nothing.js, scene `nothing-cmf-timer`.
+#[test]
+fn the_timed_power_off_of_the_cmf_headphone_pro_has_a_row_and_a_put_back() {
+    let mut s = device(0xB175);
+    let n = s.nothing.as_mut().unwrap();
+    n.power_off = live(120);
+    n.power_off_standby = Some(false);
+    let row = choice(&s, "Turn off after").unwrap();
+    let labels: Vec<_> = row.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "30 minutes",
+            "60 minutes",
+            "120 minutes",
+            "180 minutes",
+            "240 minutes"
+        ]
+    );
+    let set = |s| Some(Setting::Nothing(s));
+    assert_eq!(row.write(0), set(NothingSetting::PowerOffTime(30)));
+    assert_eq!(row.write(2), None, "it is on");
+    assert!(choice(&s, "Turn off after, before the first change").is_none());
+    s.nothing.as_mut().unwrap().power_off_before = Some(30);
+    let back = choice(&s, "Turn off after, before the first change").unwrap();
+    assert_eq!(back.options[0].label, "Put back: 30 minutes");
+    assert_eq!(back.write(0), set(NothingSetting::PutBackPowerOffTime));
+    assert!(back.notes.is_empty(), "{:?}", back.notes);
 }

@@ -123,6 +123,15 @@ pub const SENT_IDS: &[SentId] = &[
         0xC041,
         "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L121",
     ),
+    // The timed power off rests on the maker's app alone (H2); opened by the owner on 2027-01-02. PairFree 67877f47.
+    sent_on(
+        kind::POWER_OFF_GET,
+        "not in BudsLink",
+        "GET_AUTO_POWER_OFF_TIME (Nothing X NtEarPowerTime)",
+        0xC011,
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/nothing/PROTOCOL.md#L313",
+        "2027-01-02",
+    ),
     sent(
         kind::IN_EAR_GET,
         "IN_EAR_GET",
@@ -185,6 +194,14 @@ pub const SENT_IDS: &[SentId] = &[
         "Low latency F040",
         0xF040,
         "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L121",
+    ),
+    sent_on(
+        kind::POWER_OFF_SET,
+        "not in BudsLink",
+        "SET_AUTO_POWER_OFF_TIME (Nothing X NtEarPowerTime)",
+        0xF00B,
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/nothing/PROTOCOL.md#L313",
+        "2027-01-02",
     ),
     sent(
         kind::IN_EAR_SET,
@@ -274,11 +291,6 @@ pub const NEVER_SENT: &[NeverSentRange] = &[
         0xF00A,
         "SET_UTC_TIME",
         "sets the device clock (owner ruling 3)",
-    ),
-    never(
-        0xF00B,
-        "SET_AUTO_POWER_OFF_TIME",
-        "powers the device off after a time",
     ),
     never(
         0xF00E,

@@ -70,6 +70,7 @@ use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::nothing::{apply as unreadable, link_up, set_identity};
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// The most reads remembered as unanswered (the oldest is forgotten first).
@@ -100,13 +101,17 @@ pub(crate) async fn run_nothing(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    kept: Curves,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
-    Session::new(link, by_name, clock, state, commands)
+    Session::new(link, by_name, clock, state, commands, kept)
         .run()
         .instrument(span)
         .await
 }
+
+#[cfg(test)]
+mod power_off_tests;
 
 /// Why the session ends.
 #[derive(Debug, Clone, Copy)]
@@ -163,6 +168,8 @@ struct Session {
     deferred: VecDeque<SessionCommand>,
     /// The silence timer: one battery request after 60 s with no frame (see [`probe`]).
     watchdog: Watchdog,
+    /// Where what the power-off timer said before a change is kept.
+    kept: Curves,
 }
 
 impl Session {
@@ -172,6 +179,7 @@ impl Session {
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
+        kept: Curves,
     ) -> Self {
         let now = clock.now();
         Self {
@@ -194,6 +202,7 @@ impl Session {
             write: None,
             deferred: VecDeque::new(),
             watchdog: Watchdog::new(Instant::now(), now),
+            kept,
         }
     }
 
@@ -480,6 +489,7 @@ impl Session {
             | Request::Eq { .. }
             | Request::Bass
             | Request::Latency
+            | Request::PowerOff
             | Request::InEar
             | Request::Spatial
             | Request::Dual
@@ -493,6 +503,7 @@ impl Session {
             | Request::SetEq { .. }
             | Request::SetBass { .. }
             | Request::SetLatency(_)
+            | Request::SetPowerOff { .. }
             | Request::SetInEar(_)
             | Request::SetSpatial(_)
             | Request::SetDual(_)
@@ -527,7 +538,13 @@ impl Session {
         match read::decoded(self.model, frame) {
             Ok(Message::Model(id)) => self.model_reply(Reported::Id(id)),
             Ok(message) if self.still_old(frame, &message, freshness) => {}
-            Ok(message) => self.apply(message, freshness),
+            Ok(message) => {
+                let timer = matches!(message, Message::PowerOff { .. });
+                self.apply(message, freshness);
+                if timer {
+                    self.note_power_off();
+                }
+            }
             Err(error) => self.undecodable(frame, error),
         }
     }

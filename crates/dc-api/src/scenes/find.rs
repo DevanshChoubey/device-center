@@ -731,7 +731,9 @@ fn nothing_feature(setting: NothingSetting) -> Option<NothingFeature> {
         NothingSetting::PersonalizedAnc(_)
         | NothingSetting::InEarDetection(_)
         | NothingSetting::Multipoint(_)
-        | NothingSetting::Gesture(_) => None,
+        | NothingSetting::Gesture(_)
+        | NothingSetting::PowerOffTime(_)
+        | NothingSetting::PutBackPowerOffTime => None,
     }
 }
 
