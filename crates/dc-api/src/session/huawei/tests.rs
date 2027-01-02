@@ -951,3 +951,30 @@ async fn a_lost_link_ends_a_change_of_the_earbuds_3_pro() {
     ));
     e.check();
 }
+
+// derived-doc: PairFree 67877f47 docs/huawei/PROTOCOL.md L118 and L197, the oldest form of noise control; values of ours, their
+// CRCs computed.
+#[tokio::test(start_paused = true)]
+async fn the_freebuds_3_are_asked_and_changed_in_the_oldest_form() {
+    let reply = info("BTFT0003-000027");
+    let lines = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, reply.as_str()),
+        (100, "out 5a 00 05 00 2b 05 01 00 e8 89"),
+        (110, BATTERY),
+        (120, "in 5a 00 06 00 2b 05 01 01 00 1e 95"),
+        (1000, "out 5a 00 06 00 2b 04 01 01 01 78 00"),
+        (1010, NOISE_ACK),
+        (1010, "out 5a 00 05 00 2b 05 01 00 e8 89"),
+        (1020, "in 5a 00 06 00 2b 05 01 01 01 0e b4"),
+    ];
+    let e = connect("HUAWEI FreeBuds 3", &lines).await;
+    assert_eq!(confirmed(&e.readings().noise_control), Some(NoiseMode::Off));
+    assert_eq!(
+        e.set(HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling))
+            .await,
+        CONFIRMED
+    );
+    e.check();
+}

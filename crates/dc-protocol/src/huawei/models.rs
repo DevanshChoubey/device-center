@@ -93,6 +93,8 @@ pub enum Second {
     /// Honor's Earbuds 3 Pro: the level last reported while noise cancelling was on, with every mode,
     /// off too, or Intelligent. They report 0 in the other modes, and keep whatever byte they are sent.
     Kept,
+    /// The oldest models' form: noise control is asked for with `2B 05` and changed with the mode alone, without a second byte.
+    Scalar,
 }
 
 /// Which byte a noise cancelling level has.
@@ -356,6 +358,16 @@ const TWO_MODES: Noise = Noise {
 const EXPLICIT: Noise = Noise {
     cancelling: Second::Level,
     awareness: Some(Second::Normal),
+};
+/// Off and noise cancelling, in the oldest form.
+const OLD_TWO: Noise = Noise {
+    cancelling: Second::Scalar,
+    awareness: None,
+};
+/// The same with awareness.
+const OLD_THREE: Noise = Noise {
+    cancelling: Second::Scalar,
+    awareness: Some(Second::Scalar),
 };
 const ALL_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General, Ultra];
 const THREE_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General];
@@ -654,11 +666,13 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     HuaweiModel {
         evidence: Evidence::Used,
         one_battery: true,
+        noise: Some(OLD_THREE),
         ..named("HUAWEI FreeLace Pro", &["000117"])
     },
     HuaweiModel {
         evidence: Evidence::Agreed,
         other_names: &["FreeBuds 3"],
+        noise: Some(OLD_TWO),
         ..named("HUAWEI FreeBuds 3", &["000027"])
     },
     HuaweiModel {
@@ -950,12 +964,15 @@ mod tests {
     }
 
     // provenance: derived-doc: the pages and tables named in `evidence`, read again 2026-12-25
-    #[expect(clippy::too_many_lines, reason = "one check per row")]
+    #[expect(
+        clippy::too_many_lines,
+        clippy::cognitive_complexity,
+        reason = "one check per row"
+    )]
     #[test]
     fn the_rows_without_frames_of_their_own() {
         let row = |name: &str| *model_by_name(name).unwrap();
         for name in [
-            "HUAWEI FreeBuds 3",
             "HUAWEI FreeBuds 3i",
             "HONOR FlyPods 3",
             "HONOR Magic Earbuds",
@@ -1050,7 +1067,8 @@ mod tests {
             changed("HUAWEI FreeLace Pro 2"),
             [NoiseControl, Level, LowLatency, Gestures]
         );
-        // Off, on and the byte after them are one source's on the FreeLace Pro.
-        assert!(!row("HUAWEI FreeLace Pro").has_settings());
+        // Since 2027-01-01 noise control of these two, in the oldest form, from Huawei's own app (`evidence`).
+        assert_eq!(changed("HUAWEI FreeLace Pro"), [NoiseControl]);
+        assert_eq!(changed("HUAWEI FreeBuds 3"), [NoiseControl]);
     }
 }

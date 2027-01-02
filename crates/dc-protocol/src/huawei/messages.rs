@@ -24,6 +24,8 @@ pub const BATTERY_REPORT: u16 = 0x0127;
 pub const EAR_EVENT: u16 = 0x2B03;
 /// Changes the noise control mode.
 pub const NOISE_SET: u16 = 0x2B04;
+/// Asks for noise control as the oldest models do: one byte, the mode; also the reply.
+pub const NOISE_OLD: u16 = 0x2B05;
 /// Changes wearing detection.
 pub const WEAR_SET: u16 = 0x2B10;
 /// Asks for wearing detection; also the reply.
@@ -470,6 +472,7 @@ fn known(frame: &Frame) -> Option<Message> {
             code: text(frame.field(15)).or_else(|| text(frame.field(17))),
         }),
         BATTERY | BATTERY_REPORT => batteries(frame),
+        NOISE_OLD => one(frame.field(1)).map(|mode| Message::Noise { mode, level: 0 }),
         NOISE => {
             let [level, mode] = *exactly(frame.field(1))?;
             Some(Message::Noise { mode, level })

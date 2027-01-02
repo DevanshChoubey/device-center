@@ -2,7 +2,9 @@
 
 use super::super::evidence::{AGREED, What};
 use super::super::frame::tests::hex;
-use super::super::messages::{AwarenessTime, EqPreset, HoldAction, HoldModes, TapAction};
+use super::super::messages::{
+    AwarenessTime, EqPreset, HoldAction, HoldModes, NOISE_OLD, TapAction,
+};
 use super::super::models::{HONOR_WEAR, HUAWEI_MODELS, model_by_name};
 use super::*;
 
@@ -141,7 +143,10 @@ fn nothing_off_the_list_is_ever_built() {
             assert_eq!(m.nothing_sent(), None, "{}", m.name);
             let command = u16::from_be_bytes([bytes[4], bytes[5]]);
             assert!(!never_sent(command));
-            assert!(sent(m.maker).iter().any(|s| s.command == command));
+            // The one official command, on the models with the oldest noise control alone.
+            let old = command == NOISE_OLD
+                && ["HUAWEI FreeBuds 3", "HUAWEI FreeLace Pro"].contains(&m.name);
+            assert!(old || sent(m.maker).iter().any(|s| s.command == command));
         }
     }
 }
@@ -754,13 +759,28 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
             Request::SetAwarenessTime(AwarenessTime::Seconds5),
             "5A0006002B640101056156",
         ),
+        // derived-doc: PairFree 67877f47 docs/huawei/PROTOCOL.md L197, the mode alone; the CRC is that of the frames above.
+        (
+            "HUAWEI FreeBuds 3",
+            noise(NoiseMode::NoiseCancelling, None),
+            "5A0006002B040101017800",
+        ),
+        (
+            "HUAWEI FreeLace Pro",
+            noise(NoiseMode::NoiseCancelling, None),
+            "5A0006002B040101017800",
+        ),
     ] {
         let sent = encode(model(name), request).unwrap();
         assert_eq!(sent, unspaced(bytes), "{name} {request:?}");
         opened.insert((name, u16::from_be_bytes([sent[4], sent[5]])));
     }
     for a in AGREED {
-        let change = if a.command == EQ { EQ_SET } else { a.command };
+        let change = match a.command {
+            EQ => EQ_SET,
+            NOISE_OLD => NOISE_SET,
+            command => command,
+        };
         let read = a.what == What::Batteries;
         assert!(read || opened.contains(&(a.model, change)), "{}", a.model);
     }
@@ -930,4 +950,48 @@ fn the_earbuds_3_pro_are_told_what_their_app_tells_them() {
     ] {
         assert!(encode(m, refused).is_err(), "{refused:?}");
     }
+}
+
+// rule H2: one official source, and it says which app and where.
+#[test]
+fn the_official_commands_name_their_app_and_place() {
+    for o in OFFICIAL_HUAWEI {
+        assert!(o.source.agrees_id(o.command), "{:04X}", o.command);
+        assert_ne!(o.place, "");
+        assert!(!never_sent(o.command));
+    }
+}
+
+// derived-doc: PairFree 67877f47 docs/huawei/PROTOCOL.md L118 and L197: the oldest models ask `2B 05` with tag 1 and change
+// `2B 04` with the mode alone.
+#[test]
+fn the_oldest_noise_control_is_asked_and_changed_in_its_own_form() {
+    let three = model_by_name("HUAWEI FreeBuds 3").unwrap();
+    let fields = |request| {
+        let bytes = encode(three, request).unwrap();
+        // 5A, length (2), 0, command (2), fields, CRC (2)
+        (
+            u16::from_be_bytes([bytes[4], bytes[5]]),
+            bytes[6..bytes.len() - 2].to_vec(),
+        )
+    };
+    assert_eq!(fields(Request::Noise), (0x2B05, vec![1, 0]));
+    let on = Request::SetNoise {
+        mode: NoiseMode::NoiseCancelling,
+        level: None,
+    };
+    assert_eq!(fields(on), (0x2B04, vec![1, 1, 1]));
+    let aware = Request::SetNoise {
+        mode: NoiseMode::Awareness,
+        level: None,
+    };
+    assert_eq!(
+        encode(three, aware),
+        Err(Refusal::Value("noise control mode"))
+    );
+    // its noise control is not asked for in the newer form, and other models never get this one
+    assert!(
+        encode(model_by_name("HUAWEI FreeBuds 5").unwrap(), Request::Noise).unwrap()[4..6]
+            == [0x2B, 0x2A]
+    );
 }

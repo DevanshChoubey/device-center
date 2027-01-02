@@ -132,6 +132,29 @@ macro_rules! ai_life {
     };
 }
 
+/// Noise control in the oldest form (`2B 05`), as Huawei's own app has it for the model.
+macro_rules! old_noise {
+    ($model:literal, $place:literal, $line:literal) => {
+        Agreed {
+            model: $model,
+            what: Has(Feature::NoiseControl),
+            command: 0x2B05,
+            basis: Basis::Official {
+                app: "HUAWEI AI Life 11.0.2.305, Smart Audio plugin",
+                place: $place,
+                read_in: source!(
+                    "Omega-Destroyer/PairFree",
+                    "629c1344a354dc25a29b02ee1e3cf8718f97fafa",
+                    $line,
+                    $place,
+                    0x2B05
+                ),
+            },
+            tried: false,
+        }
+    };
+}
+
 /// HONOR AI Space, read by `PairFree`, and each used on a real pair by the owner of its report.
 macro_rules! ai_space {
     ($what:expr, $id:expr, $place:literal, $line:literal) => {
@@ -362,6 +385,16 @@ pub static AGREED: &[Agreed] = &[
         ]),
         tried: true,
     },
+    old_noise!(
+        "HUAWEI FreeBuds 3",
+        "AI Life's Smart Audio plugin, FreeBuds 3 (004O): legacy ANC",
+        "docs/huawei/PROTOCOL.md#L118"
+    ),
+    old_noise!(
+        "HUAWEI FreeLace Pro",
+        "AI Life's Smart Audio plugin, FreeLace Pro (ZA04, Nile): legacy ANC",
+        "docs/huawei/PROTOCOL.md#L197"
+    ),
     Agreed {
         model: "HUAWEI FreeBuds SE 3",
         what: Batteries,
