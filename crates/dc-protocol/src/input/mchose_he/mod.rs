@@ -132,7 +132,8 @@ const fn read_there(command: u16, name: &'static str, purpose: Purpose) -> Sent 
     }
 }
 
-/// What is sent.
+/// What is sent. What keys do, their second jobs and the profile in use (`08`, `09`, `0E`, `A4` to `A7`; some of them were on the never-sent
+/// list as "not needed"): asked for by the owner, 2027-01-01.
 pub static SENT: &[Sent] = &[
     read_there(0x03, "firmware", Purpose::Ask),
     read_there(0x04, "which profile is in use", Purpose::Ask),
