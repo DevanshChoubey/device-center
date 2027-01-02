@@ -243,7 +243,7 @@ fn before_line(o: &OppoReadings, preset: &CustomPreset) -> Option<String> {
     let gains: Vec<String> = old.gains().iter().map(ToString::to_string).collect();
     let gains = gains.join(" ");
     Some(format!(
-        "{gains}  (put back: dcx set <device> oppo eq-custom {} {gains})",
+        "{gains}  (put back: dcx set <device> oppo eq-custom {} {gains} --back)",
         preset.id
     ))
 }
@@ -423,7 +423,7 @@ mod tests {
         o.custom_before = vec![CustomCurve::new(4, &[-2]).unwrap()];
         assert_eq!(
             before_line(&o, &preset).unwrap(),
-            "-2  (put back: dcx set <device> oppo eq-custom 4 -2)"
+            "-2  (put back: dcx set <device> oppo eq-custom 4 -2 --back)"
         );
         o.custom_before = vec![CustomCurve::new(4, &[3]).unwrap()];
         assert_eq!(before_line(&o, &preset), None);

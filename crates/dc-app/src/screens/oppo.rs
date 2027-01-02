@@ -168,7 +168,7 @@ fn saved_curves(
                     |ui| {
                         if btn(ui, "Put back", BtnKind::Plain, true, card.enabled, pal).clicked() {
                             ui.data_mut(|d| d.remove::<Draft>(key(card.preset)));
-                            asked = Some(setting(before));
+                            asked = Some(setting(before.put_back()));
                         }
                     },
                 );

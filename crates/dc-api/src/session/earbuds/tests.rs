@@ -1322,16 +1322,24 @@ fn aero_moved() -> Vec<u8> {
     bands
 }
 
-/// The write of the senior curve `bands`, saved, and its answers: acknowledged, then asked for and told.
-fn aero_write(at: u32, bands: &[u8]) -> Vec<(u32, String)> {
+/// The curve asked for at `at`, and `bands` told.
+fn aero_read(at: u32, bands: &[u8]) -> Vec<(u32, String)> {
+    vec![
+        (at, "out 00 18 00 00".to_owned()),
+        (at.saturating_add(10), tozo_frame("in 00 18 28", bands)),
+    ]
+}
+
+/// A change of the senior curve from `from`: read right before, written, saved, acknowledged, then asked for and told.
+fn aero_write(at: u32, from: &[u8], bands: &[u8]) -> Vec<(u32, String)> {
     let mut write = vec![1];
     write.extend(bands);
-    vec![
-        (at, tozo_frame("out 10 18 29", &write)),
-        (at.saturating_add(10), "in 10 18 01 00 00".to_owned()),
-        (at.saturating_add(1000), "out 00 18 00 00".to_owned()),
-        (at.saturating_add(1010), tozo_frame("in 00 18 28", bands)),
-    ]
+    let sent = vec![
+        (at.saturating_add(20), tozo_frame("out 10 18 29", &write)),
+        (at.saturating_add(30), "in 10 18 01 00 00".to_owned()),
+    ];
+    let told = aero_read(at.saturating_add(1020), bands);
+    [aero_read(at, from), sent, told].concat()
 }
 
 async fn aero(lines: &[(u32, String)], curves: Curves) -> Device {
@@ -1357,8 +1365,8 @@ fn moved() -> Choice {
 async fn a_tozo_curve_is_changed_and_put_back_byte_for_byte() {
     let (_dir, curves) = store();
     let lines = [
-        aero_write(200, &aero_moved()),
-        aero_write(1210, &hex(AERO_HELD)),
+        aero_write(200, &hex(AERO_HELD), &aero_moved()),
+        aero_write(1250, &aero_moved(), &hex(AERO_HELD)),
     ]
     .concat();
     let e = aero(&lines, curves).await;
@@ -1378,7 +1386,8 @@ async fn a_tozo_curve_is_changed_and_put_back_byte_for_byte() {
 #[tokio::test(start_paused = true)]
 async fn the_old_curve_outlives_the_link() {
     let (_dir, curves) = store();
-    let e = aero(&aero_write(200, &aero_moved()), curves.clone()).await;
+    let lines = aero_write(200, &hex(AERO_HELD), &aero_moved());
+    let e = aero(&lines, curves.clone()).await;
     assert_eq!(e.set(What::Curve, moved()).await, CONFIRMED);
     let later = |bands: &[u8]| {
         let mut text = AEROSOUND.to_owned();
@@ -1390,22 +1399,66 @@ async fn the_old_curve_outlives_the_link() {
     assert_ne!(text, AEROSOUND);
     let e = connect_keeping("TOZO AeroSound6 Pro", &after(&text, &[]), curves.clone()).await;
     assert_eq!(own_curve_of(&e).before.map(Choice::Curve), Some(held()));
-    let mut foreign = aero_moved();
-    foreign[6] = 0x05;
-    let text = later(&foreign);
-    let e = connect_keeping("TOZO AeroSound6 Pro", &after(&text, &[]), curves).await;
-    assert_eq!(own_curve_of(&e).before, None);
+    // Another gain, another frequency or another Q: something else made that curve.
+    for (at, byte) in [(6, 0x05), (4, 0x33), (7, 0x07)] {
+        let mut foreign = aero_moved();
+        foreign[at] = byte;
+        let text = later(&foreign);
+        let e = connect_keeping("TOZO AeroSound6 Pro", &after(&text, &[]), curves.clone()).await;
+        assert_eq!(own_curve_of(&e).before, None, "byte {at}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
 async fn no_curve_is_sent_while_the_old_one_cannot_be_saved() {
-    let e = aero(&[], Curves::default()).await;
+    let e = aero(&aero_read(200, &hex(AERO_HELD)), Curves::default()).await;
     assert_eq!(
         e.set(What::Curve, moved()).await,
         Err(ApiError::Refused {
             reason: crate::oppo::CUSTOM_EQ_NOT_SAVED_HERE
         })
     );
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(held())));
+    sleep(Duration::from_secs(20)).await;
+    e.check();
+}
+
+/// The curve was changed on the phone while the link stayed: it is read right before the write, nothing is sent over it,
+/// and it is shown. A change asked for then keeps it first, and it is what can be put back.
+#[tokio::test(start_paused = true)]
+async fn a_curve_changed_on_the_phone_is_not_written_over() {
+    let (_dir, curves) = store();
+    let mut phone = hex(AERO_HELD);
+    phone[6] = 0x05;
+    let mut wanted = phone.clone();
+    wanted[2] = 0x23;
+    let lines = [aero_read(200, &phone), aero_write(220, &phone, &wanted)].concat();
+    let e = aero(&lines, curves).await;
+    assert_eq!(
+        e.set(What::Curve, moved()).await,
+        Err(ApiError::Refused {
+            reason: crate::oppo::CUSTOM_EQ_CHANGED
+        })
+    );
+    let theirs = curve(&[29, 5, 16, 8, 0, 7, 9, 15, 16, 30]);
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(theirs)));
+    let wanted = curve(&[35, 5, 16, 8, 0, 7, 9, 15, 16, 30]);
+    assert_eq!(e.set(What::Curve, wanted).await, CONFIRMED);
+    assert_eq!(own_curve_of(&e).before.map(Choice::Curve), Some(theirs));
+    e.check();
+}
+
+/// Without an answer to the read right before, nothing is sent, and it is not said to be unconfirmed.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_where_the_curve_cannot_be_read_right_before() {
+    let (_dir, curves) = store();
+    let ask = vec![(200, "out 00 18 00 00".to_owned())];
+    let e = aero(&ask, curves).await;
+    assert!(matches!(
+        e.set(What::Curve, moved()).await,
+        Err(ApiError::StateUnknown { .. })
+    ));
+    sleep(Duration::from_secs(20)).await;
     e.check();
 }
 

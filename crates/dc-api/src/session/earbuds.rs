@@ -235,6 +235,7 @@ impl Session {
                 return Ok(());
             };
             let bytes = if self.question_of(What::Curve).as_ref() == Some(&ask) {
+                self.curve_asked();
                 guard::curve_question(self.model, self.sequence)
             } else {
                 guard::ask(self.model, &ask, self.sequence)
@@ -299,6 +300,13 @@ impl Session {
             debug!(command = ask.command, "no answer");
             self.owed.push((ask.command, now));
             self.unanswered(&ask);
+            let curve = self.question_of(What::Curve).as_ref() == Some(&ask);
+            if curve && self.waits_for_curve() {
+                // Nothing is written over a curve that was not read.
+                self.refuse(ApiError::StateUnknown {
+                    feature: "equalizer of your own",
+                });
+            }
         }
         self.write_timer(now);
     }
@@ -591,14 +599,19 @@ impl Session {
         if self.not_put_back(curve, payload) {
             self.doubtful = true;
         }
-        let before = self.old_copy(curve).and_then(|old| self.curve_of(&old));
+        let before = self.old_copy(payload).and_then(|old| self.curve_of(&old));
         self.readings(|e| {
             if let Some(own) = e.curve.as_mut() {
                 frequencies.clone_into(&mut own.frequencies);
                 own.before = before;
             }
         });
+        let sent = self.write.is_some() && !self.waits_for_curve();
         self.told(What::Curve, Choice::Curve(curve), freshness);
+        if sent && self.write.is_none() {
+            self.keep_as_left(payload);
+        }
+        self.read_before_write(curve, payload);
     }
 
     /// The earbuds said that `what` is `choice`.
@@ -629,6 +642,9 @@ impl Session {
     /// The session ends: every value turns stale and no change is left waiting.
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
+        if self.waits_for_curve() {
+            self.refuse(ApiError::NotConnected);
+        }
         self.state.send_modify(|s| {
             s.awaiting_first_read = false;
             s.link = match stop {

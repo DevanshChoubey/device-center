@@ -11,12 +11,18 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use dc_core::DeviceId;
 
 use crate::disk;
+use crate::input_devices::whole;
 
 const FILE: &str = "saved-curves.json";
+/// Held while the file is read and written again: the app and `dcx` change it too.
+const LOCK: &str = "saved-curves.lock";
+/// How long another program's change is waited for; one takes a moment.
+const LOCK_WAIT: Duration = Duration::from_millis(500);
 /// More than every curve of many devices takes.
 const LIMIT: usize = 256 * 1024;
 
@@ -67,6 +73,7 @@ impl Curves {
         let Some(dir) = dir.as_deref() else {
             return Err(ErrorKind::NotFound.into());
         };
+        let _lock = lock(dir)?;
         let mut all = read(dir)?;
         let at = all
             .iter()
@@ -87,6 +94,25 @@ impl Curves {
         disk::replace(dir, FILE, &serde_json::to_string(&all)?)
     }
 
+    /// The device says that the curve this app sent is `mark` there: that is this app's too, however it differs from what
+    /// was sent.
+    pub(crate) fn left(&self, device: DeviceId, slot: u8, mark: Vec<u8>) -> std::io::Result<()> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = dir.as_deref() else {
+            return Err(ErrorKind::NotFound.into());
+        };
+        let _lock = lock(dir)?;
+        let mut all = read(dir)?;
+        let saved = all
+            .iter_mut()
+            .find(|s| s.device == device && s.slot == slot);
+        let Some(saved) = saved.filter(|s| !s.ours.contains(&mark)) else {
+            return Ok(());
+        };
+        saved.ours.push(mark);
+        disk::replace(dir, FILE, &serde_json::to_string(&all)?)
+    }
+
     /// The old copy to offer for the curve the device holds now: one of the same number and name, while the device holds what
     /// this app left there, and that is not the old copy already.
     pub(crate) fn before(&self, device: DeviceId, now: &Curve<'_>) -> Option<Vec<u8>> {
@@ -103,6 +129,21 @@ impl Saved {
     /// Whether `now` is this curve as this app left it, or as it was before.
     fn holds(&self, now: &Curve<'_>) -> bool {
         self.name == now.name && (self.mark == now.mark || self.ours.contains(&now.mark))
+    }
+}
+
+/// The right to change the file, until it is dropped.
+fn lock(dir: &Path) -> std::io::Result<std::fs::File> {
+    let began = Instant::now();
+    loop {
+        match whole::lock(dir, LOCK) {
+            Ok(Some(file)) => return Ok(file),
+            Ok(None) if began.elapsed() < LOCK_WAIT => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(None) => return Err(ErrorKind::WouldBlock.into()),
+            Err(_) => return Err(ErrorKind::PermissionDenied.into()),
+        }
     }
 }
 
@@ -176,6 +217,27 @@ mod tests {
             };
             assert_eq!(curves.before(device(), &after), Some(foreign.mark));
         }
+    }
+
+    // The app and `dcx` keep their curves in one file: while one of them changes it, the other waits, and gives up rather
+    // than write over an entry it has not seen.
+    #[test]
+    fn the_file_is_changed_by_one_program_at_a_time() {
+        let (dir, curves) = store();
+        let other = lock(dir.path()).unwrap();
+        assert!(curves.keep(device(), &curve("Gym", 1), &[1], &[2]).is_err());
+        assert!(!dir.path().join(FILE).exists());
+        drop(other);
+        send(&curves, &curve("Gym", 1), 2);
+    }
+
+    // What the device says after a send is this app's, also where it is not byte for byte what was sent.
+    #[test]
+    fn what_the_device_says_after_a_send_is_this_app_s() {
+        let (_dir, curves) = store();
+        send(&curves, &curve("Gym", 1), 2);
+        curves.left(device(), 4, vec![3]).unwrap();
+        assert_eq!(curves.before(device(), &curve("Gym", 3)), Some(vec![1]));
     }
 
     #[test]

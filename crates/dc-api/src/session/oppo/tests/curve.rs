@@ -8,7 +8,8 @@ use super::nord3::{AIR7_PRO_BITMAP, nord3_with};
 use super::*;
 use crate::oppo::{
     CUSTOM_EQ_BANDS_NOT_KNOWN, CUSTOM_EQ_CHANGED, CUSTOM_EQ_NAME_LONG, CUSTOM_EQ_NONE_SAVED,
-    CUSTOM_EQ_NOT_SAVED_HERE, CUSTOM_EQ_SAME_NUMBER, CustomCurve, OppoSetting,
+    CUSTOM_EQ_NOT_SAVED_HERE, CUSTOM_EQ_NOTHING_BACK, CUSTOM_EQ_SAME_NUMBER, CustomCurve,
+    OppoSetting,
 };
 use crate::saved_curves::{Curve, Curves};
 
@@ -213,6 +214,37 @@ async fn a_curve_that_changed_since_it_was_shown_is_not_written_over() {
         outcome,
         Err(ApiError::NotSupported {
             reason: CUSTOM_EQ_CHANGED
+        })
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A put back asked for after the curve was renamed, or remade, in the maker's app: nothing is kept for it as it is, so
+// nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn a_put_back_goes_only_onto_the_curve_it_was_kept_from() {
+    let dir = tempfile::tempdir().unwrap();
+    // Kept from a curve named "B" under number 4; the earbuds' curve 4 is named "C".
+    let other = Curve {
+        slot: 4,
+        name: "B",
+        mark: vec![1; 6],
+    };
+    let old: Vec<u8> = NEW.iter().map(|g| g.to_ne_bytes()[0]).collect();
+    kept_in(dir.path())
+        .keep(DeviceId::from_bytes(ID), &other, &old, &[1; 6])
+        .unwrap();
+    let script = listed(&before()).push_step(at(0x0122, &[], &list(&before()), 1000));
+    let mut h = start_keeping(&script.text(), None, kept_in(dir.path())).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let back = CustomCurve::new(4, &NEW).unwrap().put_back();
+    let outcome = h.set(Setting::Oppo(OppoSetting::CustomEq(back))).await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: CUSTOM_EQ_NOTHING_BACK
         })
     );
     h.at(9000).await;

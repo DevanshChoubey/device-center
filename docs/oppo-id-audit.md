@@ -511,7 +511,8 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
 - **The old copy** (`saved-curves.json`, per device and preset number): the gains and the name. It stands while the
   earbuds hold what this app sent, or what it was; a curve with other gains or another name was changed or made elsewhere
   and becomes the new old copy before anything is sent over it. Put back is offered only onto a curve with the same number
-  and name that holds what this app left there. Nothing is sent where the file cannot be written.
+  and name that holds what this app left there (the session checks it again for `dcx … eq-custom … --back`). The file is changed under a lock
+  (`saved-curves.lock`), as the app and `dcx` both write it. Nothing is sent where it cannot be written.
 - **Nobody is known to have tried it** on a real pair, and the app and `dcx` say so.
 - **Earbuds with no saved curve** are sent nothing: this app does not add one.
 - **Not read.** The push `0506` (a preset changed) is not decoded; the scrubber masks it.

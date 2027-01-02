@@ -70,6 +70,29 @@ impl Form {
         }
     }
 
+    /// Everything in the answer `payload` that makes the curve what it is: gains, frequencies and Qs, without the byte that
+    /// says to save it. Two answers with one mark are one curve.
+    #[must_use]
+    pub fn mark(self, payload: &[u8]) -> Vec<u8> {
+        let whole = match self {
+            Self::Tozo(tozo_eq::Kind::Ten) => payload.get(..20),
+            Self::Tozo(tozo_eq::Kind::Senior) | Self::OneMore(_) | Self::Motorola(_) => None,
+        };
+        whole.unwrap_or(payload).to_vec()
+    }
+
+    /// [`Self::mark`] of the answer that the write `payload` leaves.
+    #[must_use]
+    pub fn mark_of_write(self, payload: &[u8]) -> Vec<u8> {
+        match self {
+            // The senior curve's write starts with the save byte.
+            Self::Tozo(tozo_eq::Kind::Senior) => payload.get(1..).unwrap_or_default().to_vec(),
+            Self::Tozo(tozo_eq::Kind::Ten) | Self::OneMore(_) | Self::Motorola(_) => {
+                self.mark(payload)
+            }
+        }
+    }
+
     /// Whether the answers `one` and `other` have the same bytes where the gains are, whatever the rest says.
     #[must_use]
     pub fn same_gains(self, one: &[u8], other: &[u8]) -> bool {

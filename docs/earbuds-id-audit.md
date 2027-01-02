@@ -80,7 +80,8 @@ Checked name by name on 2027-01-01 against `server_products.json` and the functi
 
 ### Old copies (TOZO, 1MORE, Motorola)
 
-Before the first change the curve's answer, byte for byte, is kept on this computer (`saved-curves.json`); nothing is sent where it cannot be. It stands
+The curve is read right before every write: where it is not the one shown, nothing is sent, and the new one is kept and shown. Two curves are one where
+gains, frequencies and Qs are the same. Before the first change the curve's answer, byte for byte, is kept on this computer (`saved-curves.json`); nothing is sent where it cannot be. It stands
 over links and restarts while the earbuds hold what this app sent; another curve was made elsewhere and becomes the new old copy. "Put back" writes those very
 bytes, whatever the app's step, within the maker's range, and counts only when the earbuds say the same gain bytes.
 

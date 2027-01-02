@@ -111,6 +111,10 @@ pub(crate) enum OppoChange {
         /// The gains, one per band.
         #[arg(allow_negative_numbers = true, required = true, num_args = 1..=MAX_CUSTOM_BANDS)]
         gains: Vec<i8>,
+        /// These gains are the ones `dcx status` shows as kept from before: send them only onto the curve they were kept
+        /// from, by number and name.
+        #[arg(long)]
+        back: bool,
     },
     /// Find my earbuds: both earbuds play a tone (start, after a confirmation) or stop.
     Find {
@@ -159,9 +163,14 @@ impl OppoChange {
             Self::DynamicBass { state } => switch(Feature::DynamicBass, *state),
             Self::AutoAnswer { state } => switch(Feature::AutoAnswer, *state),
             Self::HearingProfile { state } => switch(Feature::HearingProfile, *state),
-            Self::EqCustom { preset, gains } => {
+            Self::EqCustom {
+                preset,
+                gains,
+                back,
+            } => {
                 let curve = CustomCurve::new(*preset, gains)
                     .ok_or_else(|| format!("a custom curve has 1 to {MAX_CUSTOM_BANDS} gains"))?;
+                let curve = if *back { curve.put_back() } else { curve };
                 Setting::Oppo(OppoSetting::CustomEq(curve))
             }
             Self::Find { action, part } => {

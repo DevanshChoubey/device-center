@@ -20,8 +20,8 @@ use super::write::{ACK_WAIT, ASK_AGAIN, CONFIRM_WINDOW, REFUSED};
 use super::{Session, Stop};
 use crate::oppo::{
     CUSTOM_EQ_BANDS_NOT_KNOWN, CUSTOM_EQ_CHANGED, CUSTOM_EQ_NAME, CUSTOM_EQ_NAME_LONG,
-    CUSTOM_EQ_NONE_SAVED, CUSTOM_EQ_NOT_SAVED_HERE, CUSTOM_EQ_SAME_NUMBER, CustomCurve,
-    same_number,
+    CUSTOM_EQ_NONE_SAVED, CUSTOM_EQ_NOT_SAVED_HERE, CUSTOM_EQ_NOTHING_BACK, CUSTOM_EQ_SAME_NUMBER,
+    CustomCurve, same_number,
 };
 use crate::saved_curves::Curve;
 use crate::{ApiError, REPLY_WAIT, WriteOutcome};
@@ -157,6 +157,11 @@ impl Session {
         let device = self.state.borrow().id;
         let now = curve_now(preset);
         let wanted = bytes_of(curve.gains());
+        if curve.is_put_back() && self.curves.before(device, &now) != Some(wanted.clone()) {
+            return Ok(Err(ApiError::NotSupported {
+                reason: CUSTOM_EQ_NOTHING_BACK,
+            }));
+        }
         if self.curves.keep(device, &now, &now.mark, &wanted).is_err() {
             return Ok(Err(ApiError::NotSupported {
                 reason: CUSTOM_EQ_NOT_SAVED_HERE,

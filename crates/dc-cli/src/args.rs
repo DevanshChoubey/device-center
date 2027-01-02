@@ -1090,6 +1090,22 @@ mod tests {
             ]),
             Ok(Setting::Oppo(OppoSetting::CustomEq(curve)))
         );
+        let back = [
+            "dc",
+            "set",
+            "x",
+            "oppo",
+            "eq-custom",
+            "4",
+            "-2",
+            "1",
+            "--back",
+        ];
+        let curve = CustomCurve::new(4, &[-2, 1]).unwrap().put_back();
+        assert_eq!(
+            oppo_change(&back),
+            Ok(Setting::Oppo(OppoSetting::CustomEq(curve)))
+        );
         // No gain, or more than ten, is refused before anything is sent.
         assert!(oppo_change(&["dc", "set", "x", "oppo", "eq-custom", "4"]).is_err());
         let eleven = ["0"; 11];

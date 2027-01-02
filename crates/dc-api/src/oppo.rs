@@ -193,6 +193,9 @@ pub struct CustomCurve {
     preset: u8,
     gains: [i8; MAX_CUSTOM_BANDS],
     bands: u8,
+    /// These gains are the ones kept from before: they go only onto the curve they were kept from.
+    #[serde(default)]
+    back: bool,
 }
 
 impl CustomCurve {
@@ -212,7 +215,22 @@ impl CustomCurve {
             preset,
             gains: all,
             bands,
+            back: false,
         })
+    }
+
+    /// The same curve as a put back: it is sent only while the preset is the one these gains were kept from, by number and
+    /// name, and holds what this app left there.
+    #[must_use]
+    pub const fn put_back(mut self) -> Self {
+        self.back = true;
+        self
+    }
+
+    /// Whether this is a put back.
+    #[must_use]
+    pub const fn is_put_back(&self) -> bool {
+        self.back
     }
 
     /// The preset's id.
@@ -234,6 +252,10 @@ pub const CUSTOM_EQ_NONE_SAVED: &str = "these earbuds keep no curve of your own,
 /// Why no curve is changed where two saved curves have one number: a change could reach the other.
 pub const CUSTOM_EQ_SAME_NUMBER: &str =
     "the earbuds list two curves under one number, so Device Center only shows them";
+
+/// Why nothing is put back where nothing is kept for the curve as it is now.
+pub const CUSTOM_EQ_NOTHING_BACK: &str =
+    "nothing is kept from before for this curve as it is now, so nothing was sent";
 
 /// Why a curve is not changed that differs from the one shown when the change was asked for.
 pub const CUSTOM_EQ_CHANGED: &str =
