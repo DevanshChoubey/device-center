@@ -1383,3 +1383,103 @@ fn the_rule_of_a_pair_that_the_keys_for_a_mac_use_stays_as_it_is() {
         "taking it off leaves the rule to the Mac keys"
     );
 }
+
+/// Where the entry and the slot of the key that has a job of its own are, to see that nothing else touches them.
+fn job_bytes(keyboard: &Keyboard, place: u8) -> (Vec<u8>, Vec<u8>) {
+    let entry = keyboard.map[usize::from(place) * 3..][..3].to_vec();
+    let slot = usize::from(entry[1]) * 6;
+    (entry, keyboard.modtap[256..][slot..slot + 6].to_vec())
+}
+
+fn change_at(
+    keyboard: &mut Keyboard,
+    copy: &KeyBackup,
+    at: u8,
+    to: JobChange,
+) -> Option<KeyOutcome> {
+    let model = keyboard.model();
+    let dialog = change_job(model, &mut restarted(copy), at.into(), to, later()).ok()?;
+    Some(keyboard.talk(dialog))
+}
+
+/// Every place, each kind of job, made and taken off, cut after each change: pieces of 56 bytes cut an entry of three bytes at some
+/// places. Another key's job is never touched, and "Put back" brings back the copy.
+#[test]
+fn a_cut_at_any_change_of_any_key_leaves_nothing_that_cannot_be_undone() {
+    let places: Vec<u8> = printed().into_iter().map(|(place, _)| place).collect();
+    // The key with a job of its own, made after the copy: it is in slot 0, which an entry cut in half can name.
+    let (other, partner, spare) = (place(D), place(S), place(A));
+    for &at in places.iter().filter(|p| **p != other) {
+        let with = if at == partner { spare } else { partner };
+        for kind in 0..3 {
+            // A pair is with another key than itself.
+            let job = if kind == 0 {
+                KeyJob::LastWins { with: with.into() }
+            } else {
+                job_of(kind)
+            };
+            for remove in [false, true] {
+                for cut in 0.. {
+                    let mut keyboard = Keyboard::new();
+                    let plain = (keyboard.map.clone(), keyboard.table.clone());
+                    let copy = back_up(&keyboard.read()).unwrap();
+                    let own = JobChange::Use(job_of(1));
+                    confirmed(change_at(&mut keyboard, &copy, other, own).unwrap());
+                    let kept = job_bytes(&keyboard, other);
+                    let say = format!("place {at}, kind {kind}, remove {remove}, cut {cut}");
+                    if remove {
+                        let made = change_at(&mut keyboard, &copy, at, JobChange::Use(job));
+                        confirmed(made.expect(&say));
+                    }
+                    keyboard.changes_left = cut;
+                    let to = if remove {
+                        JobChange::Off
+                    } else {
+                        JobChange::Use(job)
+                    };
+                    let outcome = change_at(&mut keyboard, &copy, at, to).expect(&say);
+                    let whole = matches!(outcome, KeyOutcome::Confirmed(_));
+                    keyboard.changes_left = usize::MAX;
+                    assert_eq!(job_bytes(&keyboard, other), kept, "{say}: by the change");
+                    // Taking it off on the key itself never harms the other one, and "done" means that no half is left.
+                    let half = keyboard.read().more.half.contains(&Some(at.into()));
+                    let off = change_at(&mut keyboard, &copy, at, JobChange::Off).expect(&say);
+                    assert_eq!(job_bytes(&keyboard, other), kept, "{say}: by taking off");
+                    if half {
+                        assert!(matches!(off, KeyOutcome::Confirmed(_)), "{say}: {off:?}");
+                        let after = keyboard.read().more.half;
+                        assert!(!after.contains(&Some(at.into())), "{say}");
+                    }
+                    undone(&mut keyboard, &copy, &plain.0, &plain.1, &say);
+                    if whole {
+                        break;
+                    }
+                    assert!(cut < 12, "{say}");
+                }
+            }
+        }
+    }
+}
+
+/// A change cut off on another computer, on another port, or before the copy was lost: the copy holds the same half.
+#[test]
+fn half_a_job_that_the_copy_has_too_is_never_called_done_and_goes_to_what_the_key_was_new_with() {
+    for way in 0..3 {
+        let mut keyboard = Keyboard::new();
+        let at = usize::from(place(W)) * 3;
+        let new = keyboard.factory[at..at + 3].to_vec();
+        keyboard.map[at..at + 3].copy_from_slice(&[0x94, 0x01, 0x2E]);
+        let mut copy = back_up(&keyboard.read()).unwrap();
+        let outcome = match way {
+            0 => jobs_of(&mut keyboard, &mut copy, W, JobChange::Off),
+            1 => give(&mut keyboard, &mut copy, W, KeyChange::Original),
+            _ => {
+                let dialog = restore(keyboard.model(), 0, &mut copy, later()).unwrap();
+                keyboard.talk(dialog)
+            }
+        };
+        confirmed(outcome);
+        assert_eq!(keyboard.map[at..at + 3], new, "way {way}");
+        assert!(!keyboard.read().more.half.contains(&Some(place(W).into())));
+    }
+}

@@ -2523,3 +2523,5 @@ The line about saving of the key colours (`in-colours`) says on a keyboard that 
 In `in-colours-brightness` the Brightness group has a line above its chips: "One click saves all the lights of this profile. Colours or brightness that another program set without saving are saved too, or replaced." `dcx` says the same before a colour or brightness change. While Tachyon mode is on, the line also says "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused." (state `kc.tachyon`).
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: `in-more-half`, the lines of a Wooting that did not take a colour, "Which light belongs to which key was seen on a 60HE+ only", and the brightness line in its words above.
+
+Scene `in-more-half-new`: where the saved copy has the same half (made elsewhere, or before the copy), the second sentence reads "The saved copy has the same, so it does not say what the key had. Taking it off gives it what it was new with."

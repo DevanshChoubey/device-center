@@ -11,6 +11,7 @@
 
 use dc_core::input_keys::{Counts, JobChange, KeyChange, KeyJob, KeyPosition, KeyStroke};
 
+use super::frame::PIECE;
 use super::values::{Values, entry, entry_of};
 use crate::input::keys::NotChanged;
 use crate::input::rongyuan::keymap;
@@ -32,6 +33,28 @@ const NO_ROOM: &str = "this keyboard has no room for another key of that kind; t
 const SHARED_RULE: &str = "the other keys of this profile, for a Mac or for Windows, have a pair of this key with another rule; \
                            which key counts is the same for both";
 const NOT_OURS: &str = "this key has a job that is only shown here; change that in M HUB";
+
+/// Whether the pieces that a keymap is written in cut the entry of this place in two: a change that is cut off there leaves a mix of
+/// what was and what was to be.
+fn is_cut(place: u8) -> bool {
+    let at = usize::from(place).saturating_mul(3);
+    at / PIECE != at.saturating_add(2) / PIECE
+}
+
+/// The places of `map`, other than `place`, whose entries name the slot `slot` of the table that `kind` names.
+fn naming(map: &[u8], place: u8, kind: u8, slot: u8) -> impl Iterator<Item = u8> + '_ {
+    let entries = map.as_chunks::<3>().0.iter();
+    (0_u8..)
+        .zip(entries)
+        .filter(move |(at, [k, s, _])| *at != place && *s == slot && same_table(kind, *k))
+        .map(|(at, _)| at)
+}
+
+/// Whether the entries of these two kinds name slots of the same table.
+fn same_table(one: u8, other: u8) -> bool {
+    let pairs_and_taps = |kind| matches!(kind, MOD_TAP | 0x93 | PAIR | 0x95);
+    (one == TOGGLE && other == TOGGLE) || (pairs_and_taps(one) && pairs_and_taps(other))
+}
 
 /// What a key's second job is, as far as it is changed here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +90,15 @@ impl Values {
         let [kind, slot, number] = entry(&self.map, place)?;
         if !matches!(kind, 0x90..=0x95) {
             return None;
+        }
+        // No two keys of a layer have one slot. Where two name it, the one that can be cut in two does not own it.
+        let named: Vec<u8> = naming(&self.map, place, kind, slot).collect();
+        if !named.is_empty() && (is_cut(place) || !named.iter().any(|at| is_cut(*at))) {
+            return Some((Job::Other, None));
+        }
+        // Nor can such a key be believed that names a slot of the keys of the other layer.
+        if is_cut(place) && naming(&self.other, place, kind, slot).next().is_some() {
+            return Some((Job::Other, None));
         }
         let modtap = || record(&self.modtap, slot, 6).filter(|_| slot < SLOTS);
         let known = match kind {
@@ -188,6 +220,12 @@ impl Values {
             && matches!(entry(&self.map, place), Some([MOD_TAP | PAIR | TOGGLE, ..]))
     }
 
+    /// Whether another key, of this layer or the other, names the slot of `kind` that the key at `place` names: then the slot stays.
+    fn is_anothers(&self, place: u8, [kind, slot, _]: [u8; 3]) -> bool {
+        let of = |map| naming(map, place, kind, slot).next().is_some();
+        of(&self.map) || of(&self.other)
+    }
+
     /// Takes the slot that `entry` names back as `other` has it.
     fn copy_slot(&mut self, other: &Self, [kind, slot, _]: [u8; 3]) {
         let (toggle, size) = match kind {
@@ -206,9 +244,32 @@ impl Values {
     pub(super) fn go_back(&mut self, first: &Self, place: u8) -> Option<()> {
         let (then, has) = (entry(&first.map, place)?, entry(&self.map, place)?);
         self.set_entry(place, then)?;
-        self.copy_slot(first, has);
+        // A slot is emptied only by the key that it is of.
+        if !self.is_anothers(place, has) {
+            self.copy_slot(first, has);
+        }
         self.copy_slot(first, then);
         Some(())
+    }
+
+    /// Gives the key at `place` what it did when the keyboard was new, by the keyboard's own table of that (`07`): for a half that the
+    /// copy has too, which is no original. A slot that no other key names is emptied.
+    pub(super) fn go_new(&mut self, place: u8) -> Result<(), NotChanged> {
+        let no_way = NotChanged::NoWayBack;
+        let new = entry(&self.factory, place).filter(|e| !matches!(e, [0xF0, ..]));
+        let (new, has) = new.zip(entry(&self.map, place)).ok_or(no_way)?;
+        if !self.is_anothers(place, has) {
+            let _ = match has[0] {
+                MOD_TAP | PAIR => self.set_slot(false, has[1], &[0; 6]),
+                TOGGLE => self.set_slot(true, has[1], &[0; 3]),
+                _ => None,
+            };
+        }
+        self.set_entry(place, new).ok_or(no_way)?;
+        if !self.shares_rule(place) {
+            self.set_rule(place, 0).ok_or(no_way)?;
+        }
+        Ok(())
     }
 
     /// Undoes what is half made at the key at `place`, and at the other key of a pair, from the copy `first`.
@@ -227,6 +288,10 @@ impl Values {
             })
             .collect();
         for key in keys {
+            if first.is_half(key) {
+                self.go_new(key)?;
+                continue;
+            }
             let rule = first.record(key).map(|r| r.0[1] >> 4);
             self.go_back(first, key).ok_or(NotChanged::NoWayBack)?;
             if let Some(rule) = rule {
@@ -243,7 +308,9 @@ impl Values {
             return Ok(());
         };
         let own = own.ok_or(NotChanged::ReadOnly(NOT_OURS))?;
+        let keeps = entry(&self.map, place).is_some_and(|e| self.is_anothers(place, e));
         match job {
+            Job::ModTap { .. } | Job::Stays { .. } if keeps => Some(()),
             Job::ModTap { slot, .. } => self.set_slot(false, slot, &[0; 6]),
             Job::Stays { slot } => self.set_slot(true, slot, &[0; 3]),
             Job::Pair { slot, with } => {

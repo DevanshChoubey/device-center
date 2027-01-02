@@ -118,7 +118,15 @@ impl Change {
                 To::Key(KeyChange::Original) | To::Job(JobChange::Off)
             );
             if off && now.is_half(*key) {
-                new.undo(&old, *key)?;
+                if old.modtap.is_empty() || old.is_half(*key) {
+                    new.go_new(*key)?;
+                } else {
+                    new.undo(&old, *key)?;
+                }
+                // Never called done while a half is left.
+                if new.is_half(*key) {
+                    return Err(no_way);
+                }
                 continue;
             }
             let to = match self.to {
@@ -132,6 +140,10 @@ impl Change {
                         return Err(NotChanged::ReadOnly(HAS_JOB));
                     }
                     let wanted = match to {
+                        // A half that the copy has is no original: what the key was new with is.
+                        KeyChange::Original if old.is_half(*key) => {
+                            entry(&now.factory, *key).ok_or(no_way)?
+                        }
                         KeyChange::Original => entry(&old.map, *key).ok_or(no_way)?,
                         KeyChange::Key(_)
                         | KeyChange::Mouse(_)
@@ -191,6 +203,13 @@ pub(super) fn back(old: &Values, now: &Values) -> Values {
         };
         // The keyboard's own functions, Fn among them, are never written.
         if then[0] == FUNCTION || has[0] == FUNCTION {
+            continue;
+        }
+        // A half that the copy has is no original and is never written back.
+        if old.is_half(key) {
+            if now.is_half(key) {
+                let _ = to.go_new(key);
+            }
             continue;
         }
         let (was, is) = (old.job(key), now.job(key));

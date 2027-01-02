@@ -846,3 +846,16 @@ fn half_of_a_second_job_is_said_and_can_be_taken_off() {
     rig.click("Take it off");
     assert_eq!(fake.key_sets(), [KeyRequest::Job(A, JobChange::Off)]);
 }
+
+#[test]
+fn half_of_a_job_that_the_copy_has_too_goes_to_what_the_key_was_new_with() {
+    let mut s = with_jobs(&[(A, KeyJob::Other)]);
+    let keys = s.keys.as_mut().unwrap();
+    keys.more.half = [Some(A), None];
+    // As the copy has it, so it is no change of ours.
+    keys.changed_jobs.clear();
+    let (mut rig, _) = open(&s);
+    rig.click("A");
+    assert!(says(&rig, "Taking it off gives it what it was new with"));
+    assert!(!says(&rig, "what it had"));
+}

@@ -352,12 +352,15 @@ fn kinds_of(
 }
 
 /// What is said of a key that a change left with half of a second job.
-fn half_of_a_job(name: &str) -> (&'static str, String) {
+fn half_of_a_job(name: &str, copy_differs: bool) -> (&'static str, String) {
+    let back = if copy_differs {
+        "Taking it off gives it back what it had."
+    } else {
+        "The saved copy has the same, so it does not say what the key had. Taking it off gives it what it was new with."
+    };
     (
         "Half of a second job",
-        format!(
-            "A change was cut off, and {name} has only half of a second job. Taking it off gives it back what it had."
-        ),
+        format!("A change was cut off, and {name} has only half of a second job. {back}"),
     )
 }
 
@@ -612,7 +615,9 @@ impl Told<'_> {
             kinds: if nothing { Vec::new() } else { kinds.collect() },
             kind: draft.kind,
             what: if half && fixed.is_none() {
-                Some(half_of_a_job(&name))
+                // A half that the copy has too is not among what was changed here.
+                let ours = self.keys.changed_jobs.iter().any(|(at, _)| *at == key);
+                Some(half_of_a_job(&name, ours))
             } else if nothing {
                 None
             } else {

@@ -105,7 +105,7 @@ const MAG = (() => {
       hold: second("When it is only tapped", `Held, it is ${name(key)} as before. Tapped, it is this key.`) + slide("Counts as held after", "A shorter press is a tap", "200 ms", 100, 20),
       stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", ""),
       deep4: BYD.on() ? BYD.body({ ui, name, off, key }) : "",
-      half: fr("Half of a second job", `A change was cut off, and ${name(key)} has only half of a second job. Taking it off gives it back what it had.`, "") }[open];
+      half: fr("Half of a second job", `A change was cut off, and ${name(key)} has only half of a second job. ${fv("in.halfnew", "") ? "The saved copy has the same, so it does not say what the key had. Taking it off gives it what it was new with." : "Taking it off gives it back what it had."}`, "") }[open];
     const no4 = open === "deep4" ? BYD.foot(name, key) : "", ready = open === "stay" || (open === "deep4" && !no4) || (open !== "none" && pair), use = open === "none" || open === "half" || isSet ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span>${jobs[pair] && open === "snap" ? `${name(pair)} has another job. Take that off first.` : no4 || (open === "deep4" ? BYD.note() : "")}</span><button class="btn small primary" ${ready && !off && !full && !(jobs[pair] && open === "snap") ? "" : "disabled"}>Use it</button></div>`;
     const back = has[0] === "none" ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span></span><button class="btn small in-back" ${off ? "disabled" : ""}>${ICO.back}Take it off</button></div>`;
     const what = open === "snap" && pair ? `"${LABEL[open]}" for ${name(key)} and ${name(pair)}` : `"${LABEL[open]}" for ${name(key)}`;
@@ -126,6 +126,7 @@ const MAG = (() => {
       "in-more-snap-failed": ["Last key wins: not confirmed", s({ "in.job": "snap", "in.pair": "d", "in.bad": "all" })],
       "in-more-snap-half": ["Last key wins: only one of the two took it", s({ "in.jobs": "a=snap+d", "in.bad": "half" })],
       "in-more-half": ["A change that was cut off left half of a job", s({ "in.jobs": "a=half" })],
+      "in-more-half-new": ["Half of a job that the saved copy has, too", s({ "in.jobs": "a=half", "in.halfnew": "1" })],
       "in-more-snap-set": ["Last key wins: in use", s({ "in.jobs": "a=snap+d,d=snap+a" })],
       "in-more-two": ["One of two: no second key yet", s({ "in.kinds": "1", "in.job": "snap" })],
       "in-more-two-ready": ["One of two: the deeper one, ready to be used", s({ "in.kinds": "1", "in.job": "snap", "in.pair": "d", "in.win": "deep" })],
