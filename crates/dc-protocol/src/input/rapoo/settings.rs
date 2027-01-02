@@ -11,7 +11,7 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, 
 use super::super::settings::{Dialog, Settings};
 use super::super::{Exchange, Model, Plug};
 use super::battery::{first_question, who};
-use super::models::{Line, Mouse, line_of, mouse};
+use super::models::{Line, Mouse, mouse};
 use super::report::{HEIGHTS, LOWEST, MINUTES, MOST_PROFILES, PARTS, RATES, STAGES, stage_place};
 use super::talk::{Heard, Pending, change as sends, resting};
 use super::{DPI_X, DPI_Y, INFO, RATE, READ, READ_PROFILE, SENSOR, STAGE, TIMES, WRITE};
@@ -100,7 +100,8 @@ pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Di
 }
 
 fn talk(model: &'static Model, wanted: Option<InputSetting>) -> Option<Box<dyn Dialog>> {
-    let known = mouse(model.product).filter(|m| m.most_dpi > 0)?;
+    // Of a Realtek mouse no setting is read or written: its profile in use can only be asked with a command that is never sent.
+    let known = mouse(model.product).filter(|m| m.most_dpi > 0 && m.line != Line::Lossy)?;
     let mut talk = Talk {
         model,
         mouse: Some(known),
@@ -129,9 +130,8 @@ impl Talk {
     fn begin(&mut self) {
         self.parts.clear();
         self.profile = None;
-        let first = (line_of(self.model) == Line::Nordic).then_some(READ_PROFILE);
         let parts = PARTS.iter().map(|p| READ | p.0);
-        let there: Vec<u16> = first.into_iter().chain(parts).collect();
+        let there: Vec<u16> = std::iter::once(READ_PROFILE).chain(parts).collect();
         let back = there.iter().rev().copied();
         self.questions = there.iter().copied().chain(back).collect();
         self.ask();
@@ -224,7 +224,6 @@ impl Talk {
     fn said(&self) -> Option<Said<'_>> {
         let said = Said {
             mouse: self.mouse?,
-            plug: self.model.plug,
             parts: &self.parts,
         };
         said.fits().then_some(said)
@@ -235,7 +234,6 @@ impl Talk {
 #[derive(Debug, Clone, Copy)]
 struct Said<'a> {
     mouse: &'static Mouse,
-    plug: Plug,
     parts: &'a Parts,
 }
 
@@ -305,18 +303,16 @@ impl Said<'_> {
 
     /// The settings of this mouse, in the order they are shown.
     fn fields(&self) -> Vec<InputField> {
-        let nordic = self.mouse.line == Line::Nordic;
         let mut all = vec![InputField::DpiStages];
         // Two sources give the sensor of the older mice another scale than a VT2 showed.
-        if nordic && self.mouse.has_known_heights() {
+        if self.mouse.has_known_heights() {
             all.push(InputField::LiftOff);
         }
-        all.push(InputField::MotionSync);
-        // By the cable the sources disagree on which byte the other mice take.
-        if nordic || self.plug == Plug::Receiver {
-            all.push(InputField::PollingRate);
-        }
-        all.push(InputField::SleepAfter);
+        all.extend([
+            InputField::MotionSync,
+            InputField::PollingRate,
+            InputField::SleepAfter,
+        ]);
         all
     }
 
@@ -337,12 +333,7 @@ impl Said<'_> {
                     fewest: count,
                 }
             }
-            Some(Item::Rate) => {
-                let fast = self.mouse.line == Line::Nordic;
-                let most = if fast { 8000 } else { 4000 };
-                let rates = RATES.iter().map(|r| r.0).filter(|r| *r <= most);
-                Limits::Choices(rates.collect())
-            }
+            Some(Item::Rate) => Limits::Choices(RATES.iter().map(|r| r.0).collect()),
             Some(Item::LiftOff) => {
                 let steps = (1..=HEIGHTS).map(|s| s.saturating_add(HEIGHT_BEFORE_FIRST));
                 Limits::Choices(steps.map(u16::from).collect())
@@ -402,21 +393,10 @@ impl Said<'_> {
         let mut all = Vec::new();
         for (list, forward) in lists {
             let of = |d: &Dpi| if forward { d.y } else { d.x };
-            let mut whole = self.part(list).to_vec();
             let pairs = wanted.stages.iter().zip(&now.stages).enumerate();
             let new = pairs.filter(|(_, (to, from))| of(to) != of(from));
-            for (at, to) in new.map(|(at, (to, _))| (at, to)) {
-                let bytes = of(to).to_le_bytes();
-                if self.mouse.line == Line::Nordic {
-                    all.push((stage_place(list, at), bytes.to_vec()));
-                    continue;
-                }
-                let place = at.checked_mul(2)?;
-                let place = whole.get_mut(place..place.checked_add(2)?)?;
-                place.copy_from_slice(&bytes);
-            }
-            if whole != self.part(list) {
-                all.push((list, whole));
+            for (at, (to, _)) in new {
+                all.push((stage_place(list, at), of(to).to_le_bytes().to_vec()));
             }
         }
         if wanted.active != now.active {
