@@ -9,7 +9,7 @@ use dc_api::edifier::{
     EdifierReadings, EdifierSetting, EqPreset, FAMILY_LABEL, Ldac, NoiseMode, SoundMode,
     TouchAction,
 };
-use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
+use dc_api::{DeviceSnapshot, POWER_OFF_WHILE_PLAYING, Setting, SettingsSupport};
 use dc_core::{ReadError, Reading, WriteState};
 
 use crate::view::device::NO_SETTINGS_YET;
@@ -114,6 +114,7 @@ fn power_off(k: &mut Kit<'_>, e: &EdifierReadings) {
     let row = k.choice("Turn off after", &e.power_off, &options, said, |m| {
         Setting::Edifier(EdifierSetting::PowerOffTimer(m))
     });
+    row.sub(POWER_OFF_WHILE_PLAYING);
     if let Some(WriteState::NotConfirmed { last_confirmed, .. }) = e.power_off.value() {
         row.not_confirmed_says(format!(
             "Not confirmed: the earbuds report {}.",
@@ -600,6 +601,11 @@ mod tests {
         let row = named("Turn off after");
         let labels: Vec<_> = row.options.iter().map(|o| o.label.as_str()).collect();
         assert_eq!(labels, ["Never", "10 minutes", "60 minutes"]);
+        // No source says when the time runs.
+        assert_eq!(
+            row.sub.as_deref(),
+            Some("We do not know if it also turns off while music plays.")
+        );
         assert_eq!(row.write(1), set(EdifierSetting::PowerOffTimer(10)));
         assert_eq!(row.write(2), None, "it is on");
         let back = named("Turn off after, before the first change");

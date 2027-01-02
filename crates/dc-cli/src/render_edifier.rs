@@ -1,5 +1,6 @@
 //! What `dcx` prints for the readings of Edifier devices.
 
+use dc_api::POWER_OFF_WHILE_PLAYING;
 use dc_api::edifier::{EdifierReadings, EdifierSetting, EqPreset, Ldac, NoiseMode, SoundMode};
 use dc_core::{Freshness, Reading, WriteState};
 
@@ -34,6 +35,7 @@ pub(crate) fn lines(e: &EdifierReadings) -> Vec<(String, String)> {
             Some(before) => format!("{says} (before the first change: {})", timer(before)),
             None => says,
         };
+        let says = format!("{says}  ({POWER_OFF_WHILE_PLAYING})");
         lines.push(("Power-off timer".to_owned(), says));
     }
     for one in &e.touch {

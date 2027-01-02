@@ -403,3 +403,7 @@ is read back. Another number or mode is not shown as a value and not written ove
 **Readings disagree for the two Headphone (a)** (`B186`, `B198`): their rows of the maker's list, as PairFree copies it
 (`data/nothing/devices.json`), have `power_off_time`, and the reading of the app says that only the CMF Headphone Pro's has
 `powerOffTime`. They stay closed.
+
+Whether the time also runs while music plays is not in the reading of the app. PairFree's own screen calls it "Power off when idle",
+"after this long without use" (`android/app/src/main/res/values/strings.xml` L1432-L1433, `67877f47`), with nothing that shows
+where that comes from, so the page says that we do not know.

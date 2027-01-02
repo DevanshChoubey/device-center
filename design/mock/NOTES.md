@@ -2628,7 +2628,11 @@ Before a tap or hold is changed for the first time, what it did is read and kept
 chip row below it, "{the tap}, before the first change", has one chip "Put back: {what it did}". Scene `edifier-touch-before`
 (`brands/edifier.js`), picture `review/edifier-touch-before.png`. The row goes once the earbuds show the old action again.
 
-## Power-off timer on Edifier earbuds (proposed 2027-01-02, not approved yet)
+## Power-off timer on Edifier earbuds (2027-01-02)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation,** with the "Not confirmed: the earbuds report N minutes."
+line and the line for a time that is not one of the chips. Added after that, asked for by the coordinator, words not approved yet:
+below "Turn off after", "We do not know if it also turns off while music plays."
 
 Opened by the owner on 2027-01-02, relayed by the coordinator. On the earbuds page a group "Power" with one chip row, "Turn off
 after": "Never" and the minutes of the menu that the earbuds name. After a change, "Turn off after, before the first change" with
@@ -2639,7 +2643,10 @@ A change of it that is not read back says "Not confirmed: the earbuds report {N 
 be the time left. A time that is not one of the chips is said as for any value: "Turn off after: 45 minutes. No option is
 selected."
 
-## Power-off timer on the CMF Headphone Pro (proposed 2027-01-02, not approved yet)
+## Power-off timer on the CMF Headphone Pro (2027-01-02)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that, words not approved yet: below "Turn off
+after", "We do not know if it also turns off while music plays."
 
 Opened by the owner on 2027-01-02, relayed by the coordinator. In "Controls" a chip row "Turn off after" with the five times of
 the maker's app (30, 60, 120, 180 and 240 minutes; it has no "never"), and after a change "Turn off after, before the first

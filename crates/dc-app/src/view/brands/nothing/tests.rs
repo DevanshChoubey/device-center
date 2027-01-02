@@ -799,6 +799,11 @@ fn the_timed_power_off_of_the_cmf_headphone_pro_has_a_row_and_a_put_back() {
             "240 minutes"
         ]
     );
+    // No source says when the time runs.
+    assert_eq!(
+        row.sub.as_deref(),
+        Some("We do not know if it also turns off while music plays.")
+    );
     let set = |s| Some(Setting::Nothing(s));
     assert_eq!(row.write(0), set(NothingSetting::PowerOffTime(30)));
     assert_eq!(row.write(2), None, "it is on");

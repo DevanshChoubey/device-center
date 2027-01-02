@@ -14,7 +14,7 @@ use dc_api::nothing::{
     NothingCurve, NothingEq, NothingFeature, NothingGesture, NothingHosts, NothingNoise,
     NothingPress, NothingReadings, NothingSetting, POWER_OFF_MINUTES,
 };
-use dc_api::{DeviceSnapshot, Setting};
+use dc_api::{DeviceSnapshot, POWER_OFF_WHILE_PLAYING, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
 use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
@@ -142,7 +142,8 @@ fn power_off(k: &mut Kit<'_>, n: &NothingReadings) {
     let options: Vec<_> = POWER_OFF_MINUTES.iter().map(|m| (said(m), *m)).collect();
     k.choice(POWER_OFF, &n.power_off, &options, said, |m| {
         set(NothingSetting::PowerOffTime(m))
-    });
+    })
+    .sub(POWER_OFF_WHILE_PLAYING);
     if let Some(before) = n.power_off_before {
         let label = format!("Put back: {}", said(&before));
         k.choice(

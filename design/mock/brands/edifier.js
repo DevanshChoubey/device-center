@@ -72,7 +72,7 @@ KIT.brand({
     about: { firmware: "1.0.0" },
     page: () => { const changed = !!fv("edifier-timer.timerbefore", ""); return { groups: [
       { title: "Power", rows: [
-        { type: "choice", key: "off", title: "Turn off after", value: changed ? "60 minutes" : "30 minutes",
+        { type: "choice", key: "off", title: "Turn off after", sub: "We do not know if it also turns off while music plays.", value: changed ? "60 minutes" : "30 minutes",
           options: [["Never"], ["10 minutes"], ["20 minutes"], ["30 minutes"], ["60 minutes"], ["90 minutes"]] },
         changed && { type: "choice", key: "off-before", title: "Turn off after, before the first change", value: "", offer: true,
           options: [["Put back: 30 minutes"]] }] }],

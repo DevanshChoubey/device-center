@@ -1,6 +1,7 @@
 //! What `dcx` prints for Nothing and CMF readings: every value with its freshness, or a dash and
 //! the reason it has none (rules A1, A2). Battery and firmware are the generic lines.
 
+use dc_api::POWER_OFF_WHILE_PLAYING;
 use dc_api::nothing::{
     EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
     NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings, NothingSetting,
@@ -91,10 +92,11 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
 fn timer(n: &NothingReadings) -> Option<String> {
     shown(n, NothingFeature::PowerOff, &n.power_off, |r| {
         let says = reading(r, |w| write_state(w, |v| minutes(*v)));
-        match n.power_off_before {
+        let says = match n.power_off_before {
             Some(before) => format!("{says} (before the first change: {})", minutes(before)),
             None => says,
-        }
+        };
+        format!("{says}  ({POWER_OFF_WHILE_PLAYING})")
     })
 }
 

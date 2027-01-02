@@ -111,7 +111,7 @@
         /* The timed power off, from the maker's app alone; after a change the value from before is offered below it. */
         page: () => { const changed = !!fv("ntcmfh.timerbefore", ""); return { groups: [
           { title: "Controls", rows: [
-            { type: "choice", key: "off", title: "Turn off after", value: changed ? "120 minutes" : "60 minutes",
+            { type: "choice", key: "off", title: "Turn off after", sub: "We do not know if it also turns off while music plays.", value: changed ? "120 minutes" : "60 minutes",
               options: [["30 minutes"], ["60 minutes"], ["120 minutes"], ["180 minutes"], ["240 minutes"]] },
             changed && { type: "choice", key: "off-before", title: "Turn off after, before the first change", value: "", offer: true,
               options: [["Put back: 60 minutes"]] }] }],

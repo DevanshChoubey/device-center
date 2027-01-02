@@ -3264,6 +3264,10 @@ fn the_edifier_power_off_timer_is_shown_and_changed_by_dcx() {
     assert_eq!(out.status.code(), Some(0), "{text}");
     let shown = galaxy_line(&text, "Power-off timer");
     assert!(shown.starts_with("30 minutes"), "{shown}");
+    assert!(
+        shown.contains("We do not know if it also turns off while music plays."),
+        "{shown}"
+    );
 
     // A replay keeps nothing on the disk, so the change ends after the read before it.
     let change = "1600 out aa ec d3 00 00 69\n1610 in bb ec d3 00 02 00 1e 9a\n";
