@@ -91,9 +91,9 @@ impl InputSnapshot {
                 ))
             }
             [first @ .., last] => {
-                let names: Vec<&str> = named.iter().map(|o| o.name.as_str()).collect();
+                let every: Vec<&str> = named.iter().map(|o| o.name.as_str()).collect();
                 // From five on, three are named and the others counted.
-                let listed = match names.as_slice() {
+                let listed = match every.as_slice() {
                     [one, two, three, more @ ..] if more.len() > 1 => {
                         format!("{one}, {two}, {three} and {} more", more.len())
                     }
