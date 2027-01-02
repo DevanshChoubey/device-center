@@ -43,6 +43,7 @@ mod follow;
 mod headset;
 mod headset_try;
 mod input;
+mod input_buttons;
 mod input_colours;
 mod input_keys;
 mod input_macros;
@@ -622,6 +623,18 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         say(&render_airpods::sent(what))?;
         return Ok(0);
     }
+    if let Setting::Earbuds(dc_api::earbuds::EarbudsSetting {
+        what: dc_api::earbuds::What::Curve,
+        ..
+    }) = setting
+        && cannot_say_its_curve(&s)
+    {
+        ticket
+            .wait()
+            .map_err(|e| Failure::new(1, api_error(&s, &e)))?;
+        say("Sent. The earbuds can't confirm it.")?;
+        return Ok(0);
+    }
     let answer = wait_for_write(app, &s, &ticket)?;
     match answer {
         Ok(WriteOutcome::Confirmed) => {
@@ -638,6 +651,12 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         }
         Err(e) => Err(Failure::new(1, api_error(&s, &e))),
     }
+}
+
+/// Whether the equalizer of `s` is sent and never read back.
+fn cannot_say_its_curve(s: &DeviceSnapshot) -> bool {
+    let own = s.earbuds.as_ref().and_then(|e| e.curve.as_ref());
+    own.is_some_and(|own| own.reading.is_none())
 }
 
 /// What is known of the strength of noise cancelling on Xiaomi earbuds: their word is no proof of the sound.
@@ -996,7 +1015,9 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
-        ApiError::ChangedMore { .. } => format!("{}.", capitalised(&e.to_string())),
+        ApiError::ChangedMore { .. } | ApiError::SentInPart => {
+            format!("{}.", capitalised(&e.to_string()))
+        }
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::HeldBySystem => format!(
             "The computer's own Bluetooth service is using the control channel of {device}. Turn \

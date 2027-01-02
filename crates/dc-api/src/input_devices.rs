@@ -111,6 +111,7 @@ pub use words::{
 
 mod access;
 mod backups;
+pub mod buttons;
 mod check;
 mod deep_words;
 mod extra_words;
@@ -350,6 +351,8 @@ struct Shared {
     /// The file that lets one Device Center at a time talk about macros and change keys.
     turns: Mutex<Option<std::path::PathBuf>>,
     trials: Mutex<trials::Table>,
+    /// What the threads share about the buttons of mice.
+    buttons: Arc<buttons::Board>,
     /// What was sent to devices that never say how they are set, and which can keep what was changed.
     unread: Mutex<BTreeMap<DeviceId, unread::Notes>>,
     key_colours: Mutex<key_colours::Table>,
@@ -369,6 +372,12 @@ pub struct InputDevices {
     shared: Arc<Shared>,
     orders: Option<Arc<SyncSender<Order>>>,
     thread: Option<JoinHandle<()>>,
+    /// The thread that listens to the buttons of mice; `None` until something is wanted of them.
+    watch: Mutex<Option<buttons::Watch>>,
+    /// Its own way to the devices, until it takes it.
+    listener_bus: Mutex<Option<Box<dyn InputBus>>>,
+    /// Who has a device on Bluetooth.
+    gate: Arc<buttons::Gate>,
 }
 
 impl std::fmt::Debug for InputDevices {
@@ -426,7 +435,17 @@ impl InputDevices {
             recorded: false,
             data_dir,
         };
-        Self::begin(system()?, key, clock, repaint, &begin)
+        let devices = Self::begin(system()?, key, clock, repaint, &begin)?;
+        devices.listen_on(system().ok());
+        Ok(devices)
+    }
+
+    /// The way the buttons of mice are listened to: one of its own, so that talking with devices does not stop it.
+    pub(crate) fn listen_on(&self, bus: Option<Box<dyn InputBus>>) {
+        *self
+            .listener_bus
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = bus;
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
@@ -443,7 +462,10 @@ impl InputDevices {
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
         let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
-        Self::with(recorded(recording)?, key, clock, repaint, true, dialogs)
+        let bus = recorded(recording)?;
+        let devices = Self::with(Box::new(bus.clone()), key, clock, repaint, true, dialogs)?;
+        devices.listen_on(Some(Box::new(bus)));
+        Ok(devices)
     }
 
     /// As [`Self::start_passive`], on a recording.
@@ -458,7 +480,14 @@ impl InputDevices {
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
         let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
-        Self::with(recorded(recording)?, key, clock, repaint, false, dialogs)
+        Self::with(
+            Box::new(recorded(recording)?),
+            key,
+            clock,
+            repaint,
+            false,
+            dialogs,
+        )
     }
 
     #[cfg(test)]
@@ -505,6 +534,7 @@ impl InputDevices {
             has_turn: Arc::default(),
             turns: Mutex::default(),
             trials: Mutex::default(),
+            buttons: Arc::default(),
             unread: Mutex::default(),
             key_colours: Mutex::default(),
             extras: Mutex::default(),
@@ -517,6 +547,11 @@ impl InputDevices {
         if let Some(dir) = begin.data_dir {
             shared.take_turns_in(dir);
         }
+        let gate = Arc::new(buttons::Gate::default());
+        let bus: Box<dyn InputBus> = Box::new(buttons::Gated {
+            bus,
+            gate: Arc::clone(&gate),
+        });
         let (orders, inbox) = sync_channel(REQUESTS);
         let worker = Worker {
             bus,
@@ -551,6 +586,9 @@ impl InputDevices {
             shared,
             orders: Some(Arc::new(orders)),
             thread: Some(thread),
+            watch: Mutex::default(),
+            listener_bus: Mutex::default(),
+            gate,
         })
     }
 
@@ -704,18 +742,21 @@ impl Drop for InputDevices {
             // the report that stores it, a second or two. A screen release may wait up to ten seconds for another client.
             let _ = thread.join();
         }
+        // After the other thread, so that a device on Bluetooth is free: it gives every button back.
+        let watch = self.watch.get_mut().unwrap_or_else(PoisonError::into_inner);
+        drop(watch.take());
     }
 }
 
 #[cfg(any(test, feature = "testing"))]
-fn recorded(recording: &str) -> Result<Box<dyn InputBus>, ApiError> {
+fn recorded(recording: &str) -> Result<dc_transport::input::RecordedInput, ApiError> {
     let bus = dc_transport::input::RecordedInput::parse(recording).map_err(|e| {
         tracing::warn!(error = %e, "not a recording of a mouse or keyboard");
         ApiError::InvalidValue {
             what: "mouse or keyboard recording",
         }
     })?;
-    Ok(Box::new(bus))
+    Ok(bus)
 }
 
 /// An interface and what the worker keeps about it.
@@ -1058,6 +1099,36 @@ impl Worker {
 }
 
 impl Shared {
+    /// Which mice are on, for the thread that listens to their buttons.
+    fn note_places(&self, known: &Known) {
+        let model = known.interface.model;
+        if model.family != dc_protocol::input::Family::Logitech {
+            return;
+        }
+        let mut places = self
+            .buttons
+            .places
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // A mouse that gave no answer once is still there, and so is what it was told: only one whose interface is
+        // gone, or that is not behind it any more, is forgotten.
+        places.retain(|id, p| {
+            p.interface != known.interface
+                || known.plugged && known.snapshots.values().any(|s| s.peripheral.id == *id)
+        });
+        for (slot, snapshot) in &known.snapshots {
+            // Never a keyboard.
+            let mouse = snapshot.peripheral.kind == crate::peripherals::Kind::Mouse;
+            if known.plugged && mouse && snapshot.state == InputState::On {
+                let place = buttons::Place {
+                    interface: known.interface.clone(),
+                    slot: *slot,
+                };
+                places.insert(snapshot.peripheral.id, place);
+            }
+        }
+    }
+
     fn changing(&self) -> MutexGuard<'_, BTreeSet<DeviceId>> {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -1073,6 +1144,7 @@ impl Shared {
             news |= all.remove(&id).is_some();
         }
         let model = known.interface.model;
+        self.note_places(known);
         for snapshot in known.snapshots.values_mut() {
             let name = snapshot.peripheral.name.as_deref().unwrap_or_default();
             snapshot.known_lit = dc_protocol::input::settings::is_lit(model, name);

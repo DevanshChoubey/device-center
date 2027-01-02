@@ -1284,7 +1284,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | Stored profiles of keyboards | No second source for their layout |
 | Lights in the stored profiles of any other mouse | No two sources say which block is which light |
 | Switching onboard profiles off on a mouse that has its own | Known to do harm (above) |
-| Buttons by 1B04, 8110 | They need a program that runs all the time. Keys of a keyboard by 1C00 can be changed since 2026-12-26 (`docs/try-it.md`), the buttons of a mouse not: its left click is among them |
+| Buttons by 8110 | Not studied. The buttons of a mouse by 1B04 are [below](#buttons-that-report-to-the-app-1b04). Keys of a keyboard by 1C00 can be changed since 2026-12-26 (`docs/try-it.md`) |
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
 | 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
@@ -1297,7 +1297,56 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back. Looked at again on 2026-12-26: `docs/try-it.md`, "What stayed closed" |
 | 0x2121 how finely the wheel counts | The kernel sets it |
-| Firmware, reset, 1B04, pairing, register writes | Never; on `NEVER_SENT`. Another computer (1814) and keys kept in the keyboard (1C00) came off it on 2026-12-26 (owner; `docs/try-it.md`) |
+| Firmware, reset, pairing, register writes | Never; on `NEVER_SENT`. Another computer (1814) and keys kept in the keyboard (1C00) came off it on 2026-12-26 (owner; `docs/try-it.md`). 1B04 passes only as below |
+
+## Buttons that report to the app (1B04)
+
+Added 2027-01-01, on the owner's order to build mouse buttons. Code: `crates/dc-protocol/src/input/logitech/divert.rs` and `crates/dc-api/src/input_devices/buttons.rs`.
+
+**Sources, read 2027-01-01.** Official: Logitech's own paper `x1b04_specialkeysmsebuttons_v6.pdf` (the commands, their flags and events) and `x1d4b_wireless_device_status_v0.pdf` (the mouse being
+connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.zip`. Beside them pwr-Solaar/Solaar e7304c4c `lib/logitech_receiver/hidpp20.py` and PixlOne/logiops d3a6685e
+`ReprogControls.cpp`. Which buttons a mouse has, and what each allows, the mouse says itself (`getCidInfo`); that is what the rule H2 asks: nothing is guessed from another model.
+
+- **Sent:** `getCount`, `getCidInfo`, `getCidReporting`, and `setCidReporting` with exactly the flags 0x03, 0x33 (to the app, with the movement) and 0x02, 0x22 (back). The bits that keep a diversion in
+  the mouse (0x04, 0x08), a remap, analytics, raw wheel and `resetAllCidReportSettings` are refused by the guard. So are the left and right button (0x0050, 0x0051).
+- **Only mice,** decided by what the device says it is. Keyboards are never asked.
+- **Goes back:** when no action is chosen any more, when the app ends, by a copy of the app that holds a pipe when the app dies (in a session of its own, started again if it dies), and at the next start from
+  a note on disk written before the first diversion. A mouse that is switched off forgets it by itself.
+- **One owner:** only the app takes and gives back buttons, and holds a lock beside the note while it runs. `dcx` does neither then, and refuses `set` and `clear`. A button whose answer is lost is asked
+  about again, three times in all, and then given back, with the reason on the page.
+- **Two people logged in:** the lock is per data folder, so it does not stop a second person's app. On Linux the app asks `loginctl` whether its session is the one in front and takes buttons only then. Windows
+  and macOS are not asked: there each one's app can take the same mouse. The page says so.
+- **Read:** which of the taken buttons are held (never what is typed), and, only while a button with a movement is held, how far the mouse moved. A move under 50 counts of the sensor is a press. That number is our own.
+- **Not tried on any real mouse.** It is said on the page and in `dcx input buttons`.
+- **Not built:** macOS by Bluetooth and a Unifying receiver under Linux (what is typed passes there). On macOS no Bluetooth device is opened at all, by this listener or anything else in the input
+  transport: an interface is taken only when it is on USB (`crates/dc-transport/src/input/macos.rs`, `inspect`, with its test), and the Bluetooth channel is built for Linux alone. So nothing of
+  a Bluetooth mouse passes through the app there.
+
+
+## Lights that follow (no new commands)
+
+Added 2027-01-01. `crates/dc-api/src/live_lights.rs` changes a light's colour through the same change as the one a game or the program in front makes (`set_for_now`): it goes out only
+where a change is **known not to be stored** (`dc_protocol::input::unstored`, with each entry's source), and the guard lets nothing else through. Today: Razer Basilisk V3 (0099), V3 Pro (00AA,
+00AB) and V3 Pro 35K (00CC, 00CD), VIA keyboards, and Logitech devices whose light the device says is not kept. A change the device does not confirm ends it for that light. The light
+from before is written to disk first and put back when following stops, at quit and at the next start; a change by hand ends it for that device, a scene ends it for the lights it sets, and a game or a dark screen pauses it. The old light is synced to the disk once. The last three colours go, not synced, to a small file of their own in the session's runtime folder (the data folder where there is none), each before it is sent: the old light
+goes back only while the device shows what was sent (near enough: a device rounds a colour, and some keep its brightness apart), so after the computer was switched off a light that kept the followed colour is left as it is. While lights
+follow, they are read again every 10 seconds, so that what another program set ends following; a moving colour can write over it before that. A refused old light stays on the disk until it shows or the person
+chooses another. A level of sound is used only while the stream was seen to be on the monitor and `pactl subscribe` reported no change since; after a change the source is asked again first. A move that the system reports later than it happens could let half a second through. For the
+sound only the monitor of the default output is recorded, and the app checks that the system did connect it there; otherwise it records nothing. No SteelSeries,
+Corsair or other light is changed by it. The screen (X11, Windows) and the sound level (Linux, `parec`) are read only while it is on and are kept nowhere. Not tried on a device.
+
+**Left out of G HUB, Options+ and Synapse, and why**
+
+| What | Why |
+|---|---|
+| Logitech's newer lights (8071, G502 X Plus and others) | On `NEVER_SENT`: the program takes the lights over and nothing reads them back. Logitech's papers `x8071_rgbeffects_v4.pdf` and `x8081_perkeylighting_v0.pdf` are public (mevdschee/logirgb 210216ec); opening it needs a yes from the owner |
+| Razer lift-off distance and calibration (0B 02 to 0D) | Calibration never. The distance (0B 0B) waits for the owner; the sources disagree on its bytes |
+| Razer own effects for each key (Chroma Studio) | Keyboards: not this work's files; custom frames are not studied here |
+| Logitech's Actions Ring | It needs a menu window at the pointer that takes no focus, which Wayland gives no program; not built |
+| Effects that follow a game or Hue lamps | Each game has its own integration with the maker's program; Hue would use the network |
+| Microphone effects | [A plan](research/microphone-effects.md) |
+| Headset THX and equalizer the headset does not have | A virtual sound device on Windows and macOS; on Linux the sound correction of Bluetooth headphones exists (`soundfix`) |
+| Lua scripts, Flow, sharing and accounts, firmware, Logitech feature 0003 | Left out on purpose |
 
 ## SteelSeries
 

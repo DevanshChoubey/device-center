@@ -103,6 +103,7 @@ pub(super) fn trail() -> DeviceSnapshot {
         // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        custom_before: Vec::new(),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
@@ -196,6 +197,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        custom_before: Vec::new(),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),

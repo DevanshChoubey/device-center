@@ -55,6 +55,8 @@ mod batteries;
 pub mod dark;
 mod find;
 mod games;
+mod live_lights;
+mod mouse_buttons;
 mod music;
 mod notices;
 mod one_colour;
@@ -64,6 +66,9 @@ mod sound_presets;
 mod two_devices;
 
 use batteries::Batteries;
+pub use live_lights::{Follow, LiveLights, Unkept};
+pub use mouse_buttons::Mouse;
+pub(crate) use mouse_buttons::{MouseButtons, own_job};
 pub use sound_presets::{PresetIntent, SoundPresets};
 
 /// What one [`AppCore::tick`] found.
@@ -190,6 +195,10 @@ pub struct AppCore {
     pub one_colour: OneColour,
     /// What a mouse button or a key can do.
     pub actions: crate::actions::ActionHub,
+    /// The buttons of mice that do actions.
+    pub(crate) buttons: MouseButtons,
+    /// Lights that follow the screen, the sound or a sequence.
+    pub live_lights: LiveLights,
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
     programs: programs::Programs,
@@ -287,6 +296,8 @@ impl AppCore {
             scenes: SceneHub::default(),
             one_colour: OneColour::default(),
             actions: crate::actions::ActionHub::default(),
+            buttons: MouseButtons::default(),
+            live_lights: LiveLights::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
             games: games::Games::default(),
@@ -1622,7 +1633,7 @@ impl AppCore {
         }
         // What a game changed goes back while the devices are still connected.
         // The lights come back first: a game set them before the screen went off.
-        if self.close_dark() || self.close_games() {
+        if self.close_dark() || self.close_games() || self.close_lights() {
             return CloseStep::Wait;
         }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.

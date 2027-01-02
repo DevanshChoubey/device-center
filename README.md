@@ -110,11 +110,14 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 
 - **All batteries in one place.** In the app and in the tray, with a warning when one is low. On Linux also other wireless devices, such as game controllers.
 - **Noise control and sound.** Noise cancelling, ambient sound, equalizer, and what a touch does, where the model has it.
+- **Your own equalizer.** Set the bands yourself on many earbuds, now also by OnePlus, OPPO, realme, TOZO, 1MORE, Motorola, SOUNDPEATS and EarFun, by model. The old curve can be put back where the earbuds tell it. Most of these were not yet tried on real earbuds.
 - **Buttons and keys.** Choose what a button or key does. It is stored in the device, a copy is made first, and you can put it back.
 - **DPI, polling rate and lights** of mice and keyboards.
 - **Magnetic keys.** How deep a key must go and rapid trigger, for one key, several, or all at once. On some models also last key wins (Snap Tap), another key on a tap, and a key that stays on. Some games forbid Snap Tap: check the rules of your game. Ready sets for games are starting points for a few keys in one step.
 - **One colour on all devices.** Pick a colour, or Off, for every connected mouse and keyboard whose lights the app can set. "Put back" returns the lights from before.
 - **Actions.** A mouse button or a key opens a program, types a text, presses keys or puts a scene on. The app must be running.
+- **Gestures on Logitech mice.** Hold a button and move the mouse for an action, also a different one per program. Linux and Windows, while the app runs. Not yet tried on a real mouse.
+- **Lights that follow.** The sound, the screen or colours of your own, on a few Razer mice, VIA keyboards and some Logitech devices. Sound needs Linux; the screen needs Windows or Linux with X11. Not yet tried on a real device.
 - **Macros in the mouse.** Store a macro in a Logitech or Razer mouse that has memory for it. It works without the app. Some games forbid macros.
 - **Try it.** A setting that is not certain on your model can be tried on your own device. The old value goes back unless you say that it worked. [For which models](docs/try-it.md).
 - **Games.** Another DPI, light or noise control while a game runs, and the values from before when it ends. Works on GNOME with Wayland too. Only for what a device is known not to store, and not in the Flatpak.

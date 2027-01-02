@@ -2109,3 +2109,111 @@ fn the_init_path_refuses_anything_else() {
     }
     assert_eq!(encode_init(0x0130, 1, &[]), Err(Refusal::NotListed(0x0130)));
 }
+
+// The owner's yes of 2027-01-01 covers one action of `0x0418`: 02, a change of a curve already saved.
+// Every other action, adding (01) and deleting (03) among them, is refused by both encoders.
+#[test]
+fn only_a_change_of_a_saved_curve_leaves_the_app() {
+    let six = curve(&SIX_BANDS, [0xFA, 0x06], 0);
+    assert!(encode_custom_eq(0x06_4414, 1, &six).is_ok());
+    for action in 0..=u8::MAX {
+        let mut payload = six.clone();
+        payload[0] = action;
+        assert!(refusal(0x0418, &payload).is_some(), "{action:#x}");
+        let sent = encode_custom_eq(0x06_4414, 1, &payload);
+        if action == CURVE_CHANGE {
+            assert!(sent.is_ok());
+        } else {
+            assert!(matches!(sent, Err(Refusal::NeverSent(_))), "{action:#x}");
+        }
+    }
+    assert!(matches!(
+        encode_custom_eq(0x06_4414, 1, &[]),
+        Err(Refusal::NeverSent(_))
+    ));
+}
+
+#[test]
+fn a_curve_is_the_exact_frame() {
+    // Preset 4, "Gym", six bands: -6, -1, 0, 1, 2, 6.
+    let mut payload = vec![0x02, 0xFA, 0x06, 0x04, 0x03, b'G', b'y', b'm', 0x06];
+    for (hz, gain) in SIX_BANDS
+        .iter()
+        .zip([0xFA_u8, 0xFF, 0x00, 0x01, 0x02, 0x06])
+    {
+        payload.extend(hz.to_le_bytes());
+        payload.push(gain);
+    }
+    let frame = encode_custom_eq(0x06_4414, 7, &payload).unwrap();
+    assert_eq!(frame[..6], [0xAA, 0x22, 0x00, 0x00, 0x18, 0x04]);
+    assert_eq!(frame[9..], payload[..]);
+}
+
+#[test]
+fn a_curve_outside_what_the_sources_give_is_refused() {
+    let refused = |model, payload: &[u8]| encode_custom_eq(model, 1, payload).unwrap_err();
+    let good = curve(&SIX_BANDS, [0xFA, 0x06], 0);
+    // A model whose curves are not changed.
+    assert_eq!(refused(0x05_0410, &good), Refusal::NotListed(0x0418));
+    // Six bands on a ten-band model, and ten on a six-band one.
+    assert_eq!(refused(0x06_7814, &good), Refusal::Payload(0x0418));
+    let ten = curve(&TEN_BANDS, [0xFA, 0x06], 0);
+    assert!(encode_custom_eq(0x06_7814, 1, &ten).is_ok());
+    assert_eq!(refused(0x06_4414, &ten), Refusal::Payload(0x0418));
+    // Other frequencies, a range past -6 to +6, min above max, a gain outside the record's range.
+    for payload in [
+        curve(&[100, 170, 400, 4300, 9500, 12_000], [0xFA, 0x06], 0),
+        curve(&SIX_BANDS, [0xF9, 0x06], 0),
+        curve(&SIX_BANDS, [0xFA, 0x07], 0),
+        curve(&SIX_BANDS, [0x01, 0xFF], 0),
+        curve(&SIX_BANDS, [0xFB, 0x05], 6),
+    ] {
+        assert_eq!(refused(0x06_4414, &payload), Refusal::Payload(0x0418));
+    }
+    // Cut short, a byte too many, a name that is not text.
+    assert_eq!(
+        refused(0x06_4414, &good[..good.len() - 1]),
+        Refusal::Payload(0x0418)
+    );
+    let mut long = good.clone();
+    long.push(0);
+    assert_eq!(refused(0x06_4414, &long), Refusal::Payload(0x0418));
+    let mut name = good;
+    name[5] = 0xFF;
+    assert_eq!(refused(0x06_4414, &name), Refusal::Payload(0x0418));
+}
+
+/// A `0x0418` change of preset 4, "Gym": `range` is its min and max, `gain` every band's.
+fn curve(bands: &[u16], range: [u8; 2], gain: u8) -> Vec<u8> {
+    let mut out = vec![0x02, range[0], range[1], 0x04, 0x03, b'G', b'y', b'm'];
+    out.push(u8::try_from(bands.len()).unwrap());
+    for hz in bands {
+        out.extend(hz.to_le_bytes());
+        out.push(gain);
+    }
+    out
+}
+
+// Each model whose curves are changed is one whose curves are read, listed under one maker's source,
+// and its bands are those the catalogue gives.
+#[test]
+fn every_model_whose_curves_change_has_a_maker_s_source() {
+    use crate::oppo::models::CUSTOM_EQ_MODELS;
+    let mut all: Vec<u32> = HEYMELODY_CURVES.into_iter().chain(REALME_CURVES).collect();
+    all.sort_unstable();
+    let mut read = CUSTOM_EQ_MODELS.to_vec();
+    read.sort_unstable();
+    assert_eq!(all, read);
+    for source in [HEYMELODY_CURVE_SOURCE, REALME_CURVE_SOURCE] {
+        assert!(source.agrees_id(0x0418) && !source.label().is_empty());
+    }
+    assert!(TEN_BAND_CURVES.iter().all(|m| HEYMELODY_CURVES.contains(m)));
+    assert_eq!(curve_bands(0x06_4414), Some(&SIX_BANDS[..]));
+    assert_eq!(curve_bands(0x06_7814), Some(&TEN_BANDS[..]));
+    assert_eq!(curve_bands(0x06_1C12), Some(&REALME_PRO_BANDS[..]));
+    assert_eq!(
+        curve_bands(0x06_3012),
+        Some(&[100, 170, 400, 4300, 9500, 12_000][..])
+    );
+    assert_eq!(curve_bands(0x05_0410), None);
+}

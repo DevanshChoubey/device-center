@@ -453,7 +453,9 @@ pub(crate) enum Change {
     Earbuds {
         /// The setting, as `dcx status --json` names it but with dashes: `noise-control`, `game-mode`, `left-double`.
         setting: String,
-        /// The value: `on`, `off`, `noise-cancelling`, `next`. A wrong one lists those there are.
+        /// The value: `on`, `off`, `noise-cancelling`, `next`. A wrong one lists those there are. For `equalizer-curve`, the
+        /// gain in dB for each slider, such as `2,0,-3`; `dcx status` says how many.
+        #[arg(allow_hyphen_values = true)]
         value: String,
     },
     /// Settings of vivo earbuds.
@@ -1086,6 +1088,22 @@ mod tests {
                 "0",
                 "6"
             ]),
+            Ok(Setting::Oppo(OppoSetting::CustomEq(curve)))
+        );
+        let back = [
+            "dc",
+            "set",
+            "x",
+            "oppo",
+            "eq-custom",
+            "4",
+            "-2",
+            "1",
+            "--back",
+        ];
+        let curve = CustomCurve::new(4, &[-2, 1]).unwrap().put_back();
+        assert_eq!(
+            oppo_change(&back),
             Ok(Setting::Oppo(OppoSetting::CustomEq(curve)))
         );
         // No gain, or more than ten, is refused before anything is sent.

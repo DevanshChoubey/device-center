@@ -39,11 +39,12 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::curve::change_of;
 use super::identity::refuse_change;
 use super::{Identity, Session, Stop};
 use crate::oppo::{
-    BASS_NO_RANGE, CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings,
-    OppoSetting, bass_locked, gesture_gap, gesture_request, offered,
+    BASS_NO_RANGE, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting, bass_locked,
+    gesture_gap, gesture_request, offered,
 };
 use crate::session::SessionCommand;
 use crate::session::reading::{time_out, update};
@@ -52,9 +53,9 @@ use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 /// How long the device has to report the new value (the window Galaxy uses; owner ruling 5).
 pub(super) const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
 /// How long a write waits for its acknowledgement. Captured ones took up to 1.4 s.
-const ACK_WAIT: Duration = Duration::from_secs(2);
+pub(super) const ACK_WAIT: Duration = Duration::from_secs(2);
 /// How long after an answer with another value the setting is asked for again.
-const ASK_AGAIN: Duration = Duration::from_secs(1);
+pub(super) const ASK_AGAIN: Duration = Duration::from_secs(1);
 
 /// The feature named when an OPPO-family session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
@@ -66,13 +67,13 @@ const FEATURE_OTHER: &str = "settings of another brand";
 /// Why a model that is not in the table cannot be written.
 const NOT_IN_TABLE: &str = "this OPPO-family model is not in the model table";
 /// Why a change the wire guard refuses is not sent.
-const NOT_SENT: &str = "this app does not send that change";
+pub(super) const NOT_SENT: &str = "this app does not send that change";
 /// Why the earbuds refuse noise control, by status `0E` (captured).
 const NOT_WORN: &str = "the earbuds change noise control only while one of them is in an ear";
 /// Why the earbuds refuse a switch, by status `01` (captured).
 const NOT_THERE: &str = "these earbuds do not have this setting";
 /// Any other refusal.
-const REFUSED: &str = "the earbuds refused the change";
+pub(super) const REFUSED: &str = "the earbuds refused the change";
 /// Why find my earbuds did not ring: the earbuds answered with a status other than 0.
 const FIND_REFUSED: &str = "the earbuds refused to play the tone";
 /// Why nothing rings while only the name says which model the earbuds are: the sound has no reading,
@@ -188,7 +189,8 @@ fn allowed(
 ///   or has no value, or no gesture table read on this link names the gesture's buttons.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
 ///
-/// A custom equalizer curve is always refused ([`custom_eq_refusal`]).
+/// A custom equalizer curve has no request of its own ([`super::curve`] sends it): what this says of
+/// one is why it would not be sent.
 pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
@@ -196,6 +198,11 @@ pub(crate) fn request_for(
     link: Option<&Capabilities>,
     table: Option<&[GestureEntry]>,
 ) -> Result<Request, ApiError> {
+    // The maker's own app has the change of a saved curve for every model with curves, confirmed or
+    // not (the guard's `curve_bands`).
+    if let OppoSetting::CustomEq(curve) = setting {
+        return Err(custom_eq_refusal(model, current, curve));
+    }
     // Of these models only what a real pair was seen to take, or two public sources open, is changed (the guard's
     // `READ_BACK`, `PRESETS_READ_BACK` and `TWO_SOURCES`); the checks below still ask what the link says.
     if model.is_unconfirmed() && !crate::oppo::may_change(model, setting) {
@@ -322,52 +329,27 @@ fn find_for(
     Ok(request)
 }
 
-/// Why a custom equalizer curve is not written, checked in this order: the model has no custom
-/// curves ([`ApiError::FeatureNotOnModel`]); no list was read on this link
-/// ([`ApiError::StateUnknown`]); the preset is not in the list, or the curve's band count is not
-/// the preset's, or a gain is outside the range the preset reported ([`ApiError::InvalidValue`]);
-/// else [`CUSTOM_EQ_NOT_NAMED`], as no curve is ever written. Nothing is sent.
+/// Why a custom equalizer curve is not sent on the list shown: none was read on this link
+/// ([`ApiError::StateUnknown`]), or what [`change_of`] says.
 fn custom_eq_refusal(
     model: &'static OppoModel,
     current: &OppoReadings,
     curve: CustomCurve,
 ) -> ApiError {
-    if !model.has_custom_eq() {
-        return ApiError::FeatureNotOnModel {
-            feature: CUSTOM_EQ,
-            model: model.name,
-        };
-    }
-    let presets = match &current.custom_eq {
+    let list = match &current.custom_eq {
         Reading::Value {
             value,
             freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-        } => value,
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-            return ApiError::StateUnknown { feature: CUSTOM_EQ };
-        }
+        } => Some(value.as_slice()),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
     };
-    let Some(preset) = presets.iter().find(|p| p.id == curve.preset()) else {
-        return ApiError::InvalidValue {
-            what: "custom equalizer preset",
-        };
-    };
-    if preset.bands.len() != curve.gains().len() {
-        return ApiError::InvalidValue {
-            what: "custom equalizer band count",
-        };
-    }
-    if curve
-        .gains()
-        .iter()
-        .any(|gain| !(preset.min..=preset.max).contains(gain))
-    {
-        return ApiError::InvalidValue {
-            what: "custom equalizer gain",
-        };
-    }
-    ApiError::NotSupported {
-        reason: CUSTOM_EQ_NOT_NAMED,
+    let unknown = ApiError::StateUnknown { feature: CUSTOM_EQ };
+    match (model.has_custom_eq(), list) {
+        (true, None) => unknown,
+        (_, list) => change_of(model, list.unwrap_or_default(), curve)
+            .err()
+            // It would be sent, by its own way.
+            .unwrap_or(ApiError::NotSupported { reason: NOT_SENT }),
     }
 }
 
@@ -515,16 +497,13 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
     }
 }
 
-/// The slot of a custom curve, which is never written ([`request_for`] refuses it first), and of
-/// find my earbuds, which has no reading ([`Session::find`] sends it without a slot): it never
-/// starts, so nothing waits on it.
+/// The slot of a custom curve ([`Session::change_curve`] sends it without one) and of find my
+/// earbuds, which has no reading ([`Session::find`]): it never starts, so nothing waits on it.
 struct NeverWritten;
 
 impl Slot for NeverWritten {
     fn start(&mut self, _now: Timestamp) -> Result<(), ApiError> {
-        Err(ApiError::NotSupported {
-            reason: CUSTOM_EQ_NOT_NAMED,
-        })
+        Err(ApiError::NotSupported { reason: NOT_SENT })
     }
 
     fn is_pending(&self) -> bool {
@@ -610,6 +589,9 @@ impl Session {
         };
         if let OppoSetting::Find(action) = setting {
             return self.find(action, reply).await;
+        }
+        if let OppoSetting::CustomEq(curve) = setting {
+            return self.change_curve(curve, reply).await;
         }
         let preset = match self.preset_for_bass(setting).await? {
             Ok(preset) => preset,
@@ -773,7 +755,7 @@ impl Session {
     }
 
     /// Why nothing is changed while no model of the table is known.
-    fn no_model(&self) -> ApiError {
+    pub(super) fn no_model(&self) -> ApiError {
         match self.identity {
             Identity::NotInTable => ApiError::NotSupported {
                 reason: match crate::oppo::speaker_of(&self.state.borrow()) {

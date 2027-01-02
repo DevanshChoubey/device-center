@@ -8,6 +8,7 @@
     reason = "Core Audio is a COM API: every call is unsafe in the windows crate"
 )]
 
+pub(crate) mod ambient;
 mod audio;
 mod com;
 pub(crate) mod front;

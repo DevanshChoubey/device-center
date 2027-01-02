@@ -416,6 +416,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         auto_answer,
         hearing_profile,
         custom_eq,
+        // Not a reading: what is kept on this computer.
+        custom_before: _,
         hosts,
         gestures,
         // Not a reading: what was sent to the earbuds, which the channel's state does not change.

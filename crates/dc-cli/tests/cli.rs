@@ -1845,8 +1845,8 @@ fn dc_status_shows_the_custom_equalizer_list() {
     );
 }
 
-// A custom curve is refused before anything is sent, with the reason: no owner confirmation names
-// custom curves. The fixture has no SET for it.
+// A curve with other bands than its model has (two here) is refused before anything is sent, with
+// the reason. The fixture has no SET for it.
 #[test]
 fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
     let env = Env::new();
@@ -1865,7 +1865,7 @@ fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
     assert!(
-        text.contains("not confirmed on this model yet, so Device Center only shows it"),
+        text.contains("other bands or another range for this curve"),
         "{text}"
     );
     assert!(!text.contains("Confirmed"), "{text}");

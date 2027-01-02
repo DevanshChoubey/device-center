@@ -17,6 +17,7 @@
 //!
 //! Nothing here logs a device name or address: notification and menu text are never logged.
 
+pub mod ambient;
 #[cfg(target_os = "linux")]
 mod bus;
 pub mod caps;
@@ -39,6 +40,7 @@ pub mod running;
 pub mod sandbox;
 pub mod screen;
 pub mod service;
+pub mod session;
 pub mod shortcuts;
 pub mod soundfix;
 pub mod tray;

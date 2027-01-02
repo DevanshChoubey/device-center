@@ -128,6 +128,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a Logitech report to `feature` about the buttons of a mouse. [`Self::logitech`] refuses them: only a
+    /// diversion that the device does not keep is ever sent, and never of the left or right button.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is anything else.
+    pub fn logitech_buttons(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::button_command(feature, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a Logitech report to `feature` about the keys a keyboard keeps or its computers. [`Self::logitech`] refuses them.
     ///
     /// # Errors

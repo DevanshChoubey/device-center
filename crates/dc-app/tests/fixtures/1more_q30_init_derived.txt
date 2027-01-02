@@ -3,7 +3,7 @@
 # model: 1MORE PistonBuds PRO Q30
 # address: 02:00:00:00:00:01
 # name: 1MORE PistonBuds PRO Q30
-# note: the values and times are ours
+# note: the values and times are ours; since 2027-01-01 the custom curve too, every band at 0 dB (the model's raw gain for it)
 0 out 11 01 00 4d 00 01 00 00 5c 01
 10 in 01 00 00 4d 00 01 00 00 4d 01
 10 out 11 01 00 4e 00 00 00 01 5f
@@ -20,3 +20,5 @@
 70 in 01 00 00 77 00 01 00 06 71 01
 70 out 11 01 00 87 00 00 00 07 90
 80 in 01 00 00 87 00 04 00 07 85 05 06 02 01
+80 out 11 01 00 54 00 14 00 08 58 00 14 00 41 00 a0 01 68 03 20 0a f0 11 f8 17 70 21 34 3e 80
+90 in 01 00 00 54 00 46 00 08 1b 01 08 fc 00 14 00 32 01 07 6c 00 41 00 50 01 05 14 00 a0 00 64 01 05 dc 01 68 00 64 01 07 3a 03 20 00 50 01 09 c4 0a f0 00 50 01 05 78 11 f8 00 c8 01 03 20 17 70 00 fa 01 05 dc 21 34 00 c8 01 07 d0 3e 80 00 78

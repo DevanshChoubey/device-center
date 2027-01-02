@@ -273,6 +273,16 @@ Since 2026-12-29, all from the vendor's list (PairFree `629c134`, `data/xiaomi/p
 Anything else is refused because it is not on the list. The earbuds' battery reports (`C7 0E`) and setting reports
 (`C7 F4`) are answered when they ask for it ("Answering the earbuds' reports" above).
 
+## The own equalizer (config `0x37`), looked at again 2027-01-01
+
+Not built; `F2 0037` stays never sent. What there is:
+
+- **The maker's app** (Xiaomi Earbuds 1.39.0, as read by PairFree `docs/xiaomi/PROTOCOL.md` L67 and `docs/xiaomi/settings.md` L27, 67877f47; item 55 is `0x37`): the report is `[1, mode, highest dB (0 means 10), lowest, id, name length, name, band
+  count]` then per band a frequency and a gain (128 and over is minus the byte less 128). Sub-command `05` (`05 01 01 <count> <bands>`) **previews** a curve; the curve is set with `01 0A 01 01 01 00 <count> <bands>` and reset with `04 01 01 01`.
+- **BudsLink** (`redmiBudsSocket.js` `setCustomEq`, 3cc962c) writes `05 01 01 0A <bands>`: by the app's reading that is the preview, not the setting. It is the only source that writes it for a named model.
+- **Models.** The app keeps no list of models (PairFree, section 1): the earbuds' own report says whether they have a curve, and only BudsLink names models.
+- So the two disagree on the command that keeps a curve. **What would settle it:** a recording of the maker's app saving a curve, with the report read after it.
+
 ## Read
 
 | Message | Layout | Evidence |

@@ -27,14 +27,21 @@ use super::{Feature, OppoModel};
 /// Buds 4, realme Buds T200x, `OnePlus` Nord Buds 3r, Buds 3V, Buds Ace 3, realme Buds T500 Pro, Buds
 /// Air8, `OnePlus` Nord Buds 4 Pro, Nord Buds 4, OPPO Enco X3, `OnePlus` Flow Buds, Buds Pro 4, OPPO Enco
 /// Free4, Air4i, Buds3 Pro, R4, X3s, Free4（丹拿版）, Air5 Pro, Air5s, Air5, Air5s（星光版）, X4,
-/// Buds3s. Then BudsLink's realme Buds Air 7 and Air 7 Pro.
-pub const CUSTOM_EQ_MODELS: [u32; 45] = [
+/// Buds3s. Then BudsLink's realme Buds Air 7 and Air 7 Pro. Then the 21 rows that realme Link 5.8.811's own configs give a
+/// custom equalizer (`eq.custom`) and neither list has, as `Omega-Destroyer/PairFree` 67877f47 has them
+/// (`data/oneplus/realme.json`): the realme `TechLife` Wireless Z3 and Z3ANC, Buds, Buds T500 and T500 Pro, Buds Air 5,
+/// Air 5 Pro, Air6, Air6 Pro, Air8 Pro, Clip, T200, T200 Lite (and T02), T500 Pro HP Ed, T300, Wireless 3 Neo,
+/// Wireless 3, Wireless 5 ANC, Wireless 6 Neo, N1 and N1 Pro.
+pub const CUSTOM_EQ_MODELS: [u32; 66] = [
     0x05_0C14, 0x06_0C14, 0x06_1012, 0x06_1014, 0x06_1414, 0x06_1814, 0x06_2014, 0x06_2414,
     0x06_2814, 0x06_2C14, 0x06_3014, 0x06_3414, 0x06_3C12, 0x06_3C14, 0x06_4014, 0x06_4414,
     0x06_4814, 0x06_4C14, 0x06_5014, 0x06_5414, 0x06_5852, 0x06_5854, 0x06_6054, 0x06_6414,
     0x06_6452, 0x06_6812, 0x06_6814, 0x06_7014, 0x06_7410, 0x06_7414, 0x06_7814, 0x06_8C10,
     0x06_9850, 0x06_A850, 0x06_AC50, 0x06_BC10, 0x06_C010, 0x06_C410, 0x06_C810, 0x06_D810,
-    0x06_E810, 0x06_EC10, 0x06_F450, 0x06_4812, 0x06_4C12,
+    0x06_E810, 0x06_EC10, 0x06_F450, 0x06_4812, 0x06_4C12, 0x05_1C52, 0x05_2052, 0x06_6012,
+    0x06_7052, 0x06_7852, 0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_5C12,
+    0x06_5452, 0x06_5052, 0x06_7452, 0x06_2412, 0x05_0C12, 0x05_0812, 0x05_1412, 0x05_1812,
+    0x06_4012, 0x06_3812,
 ];
 
 /// The rows whose entry's `statusQuery` asks the hearing profile `0B` (derived-private:
