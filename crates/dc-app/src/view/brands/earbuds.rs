@@ -92,6 +92,17 @@ const fn line(what: What) -> Option<&'static str> {
         | What::OneEarbud
         | What::CaseTones
         | What::Prompts
+        | What::CallNoise
+        | What::Mistouch
+        | What::HoldVolume
+        | What::SwapSides
+        | What::DropAlert
+        | What::OneEarStereo
+        | What::ButtonSounds
+        | What::BusyLight
+        | What::RefuseCalls
+        | What::MuteReminder
+        | What::LiftToMute
         | What::Key(_) => None,
     }
 }
@@ -129,14 +140,31 @@ impl Group {
             | What::AdaptiveSound
             | What::Loudness
             | What::BassLevel
-            | What::VoiceAware => Self::Sound,
-            What::Touch | What::InEar | What::TakenOut | What::Sharing => Self::Controls,
+            | What::VoiceAware
+            | What::CallNoise
+            | What::OneEarStereo => Self::Sound,
+            What::Touch
+            | What::InEar
+            | What::TakenOut
+            | What::Sharing
+            | What::Mistouch
+            | What::HoldVolume
+            | What::SwapSides => Self::Controls,
             What::Alerts | What::AlertBaby | What::AlertDog | What::AlertSiren => Self::Alerts,
             What::Key(key) => match key.side {
                 Side::Left => Self::Left,
                 Side::Right => Self::Right,
             },
-            What::TwoDevices | What::AutoOff | What::CaseTones | What::Prompts => Self::Device,
+            What::TwoDevices
+            | What::AutoOff
+            | What::CaseTones
+            | What::Prompts
+            | What::DropAlert
+            | What::ButtonSounds
+            | What::BusyLight
+            | What::RefuseCalls
+            | What::MuteReminder
+            | What::LiftToMute => Self::Device,
         }
     }
 

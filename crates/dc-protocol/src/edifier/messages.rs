@@ -32,6 +32,8 @@ pub(super) const EQ_QUERY: u8 = 0xD5;
 pub(super) const EQ_SET: u8 = 0xC4;
 /// Ask the LDAC setting.
 pub(super) const LDAC_QUERY: u8 = 0x48;
+/// Ask what the device can do.
+pub(super) const CAPABILITY: u8 = 0xD8;
 /// The first byte of the device state of headphones, which have one battery.
 const HEADSET: u8 = 0x04;
 /// The noise control group whose modes are known (the X5 Pro's).
@@ -60,6 +62,8 @@ pub enum Request {
     SetEqualizer(EqPreset),
     /// Ask the LDAC setting.
     Ldac,
+    /// Ask what the device can do.
+    Capability,
 }
 
 impl Request {
@@ -257,6 +261,8 @@ pub enum Message {
         /// The first payload byte, as sent.
         first: u8,
     },
+    /// What the device can do: the noise control group that the low four bits of the first byte name, or `None` for 0.
+    Capability(Result<Option<u8>, usize>),
     /// Anything else, by command (now playing, name, settings this app does not read).
     Other(u8),
 }
@@ -306,6 +312,11 @@ pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
             }),
             _ => Err(p.len()),
         }),
+        CAPABILITY if protocol.asks_group => Message::Capability(
+            p.first()
+                .map(|byte| Some(byte & 0x0F).filter(|group| *group > 0))
+                .ok_or(p.len()),
+        ),
         NOISE_QUERY => Message::NoiseControl(noise(p)),
         NOISE_SET => Message::NoiseSet(noise(p)),
         VERSION if !p.is_empty() && p.len() <= 8 => Message::Version(p.to_vec()),

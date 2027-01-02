@@ -462,6 +462,48 @@ pub(crate) fn keeps_level(model: &HuaweiModel) -> bool {
         .is_some_and(|noise| noise.cancelling == Second::Kept)
 }
 
+/// Why another mode than off is not asked for while no strength of noise cancelling was ever heard (the coordinator approved the
+/// words under the owner's delegation, 2027-01-02).
+pub(crate) const STRENGTH_UNKNOWN: &str = "These earbuds have not said yet how strong their noise cancelling is. Turn noise \
+    cancelling on at the earbuds once, then change it here.";
+
+/// Whether the model is told the strength heard with noise cancelling with its changes of the mode.
+pub(crate) fn sends_strength(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| matches!(noise.cancelling, Second::InUse | Second::OrDynamic))
+}
+
+/// What to say where a change of noise control was not confirmed on earbuds that take it only while worn (`OpenFreebuds`,
+/// the Earbuds S2 and X10 Pro).
+#[must_use]
+pub fn worn_only_note(snapshot: &DeviceSnapshot) -> Option<&'static str> {
+    const WORN_ONLY: &str = "These earbuds take the change only while they are worn.";
+    let not_confirmed = snapshot.huawei.as_ref().is_some_and(|h| {
+        matches!(
+            h.noise_control.value(),
+            Some(dc_core::WriteState::NotConfirmed { .. })
+        )
+    });
+    let model = model_of(snapshot)?;
+    (not_confirmed && ["HONOR Earbuds S2", "HONOR Earbuds X10 Pro"].contains(&model.name))
+        .then_some(WORN_ONLY)
+}
+
+/// Whether the model's noise control is asked both ways and written to in the form that answers.
+pub(crate) fn either(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| noise.cancelling == Second::Either)
+}
+
+/// Whether the model's noise control has one of the oldest forms.
+pub(crate) fn oldest_form(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| matches!(noise.cancelling, Second::Scalar | Second::Either))
+}
+
 /// What the app can do with a model once it is listed.
 pub(crate) fn support(model: &HuaweiModel) -> crate::Support {
     if model.has_settings() {

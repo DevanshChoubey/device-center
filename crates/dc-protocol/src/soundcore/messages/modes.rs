@@ -301,6 +301,13 @@ impl ModesFormat {
         len: 8,
         ..Self::P40I
     };
+    /// The P31i as the maker's app reads it: the third byte is the side tone, which is carried, so there is no transparency kind, and the
+    /// wind noise byte goes back as the switch alone (`PairFree` `docs/soundcore/PROTOCOL.md:733-739`, 67877f4).
+    pub const D1202_APP: Self = Self {
+        transparency: None,
+        wind: Some(WindByte::BitAlone(4)),
+        ..Self::D1202
+    };
     /// The Space 2. The low bits of the level byte and the last four bytes are carried.
     pub const SPACE_2: Self = Self {
         len: 6,

@@ -75,8 +75,11 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Technics
         | Protocol::Haylou
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2
         | Protocol::Tozo
         | Protocol::Pixel2020
         | Protocol::PixelA
@@ -84,7 +87,9 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
+        | Protocol::JblAb158
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
     }
 }
 
@@ -385,6 +390,17 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::CaseTones
         | What::VoiceAware
         | What::Prompts
+        | What::CallNoise
+        | What::Mistouch
+        | What::HoldVolume
+        | What::SwapSides
+        | What::DropAlert
+        | What::OneEarStereo
+        | What::ButtonSounds
+        | What::BusyLight
+        | What::RefuseCalls
+        | What::MuteReminder
+        | What::LiftToMute
         | What::SpatialAudio
         | What::Equalizer
         | What::Curve

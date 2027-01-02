@@ -5,7 +5,9 @@
 //! from the app's `FunctionSupportHelp`, `CommonAncBean` and `TouchConvertAdapter`). Two products with one name have here what
 //! both have.
 //!
-//! Left out on purpose: the models that talk another chip maker's protocol; the charging cases and speakers; noise control of
+//! The products on Airoha's SDK are opened only with its serial service listed (`docs/tozo/PROTOCOL.md` section 10.1).
+//!
+//! Left out on purpose: the models that talk `JuXin`'s protocol; the charging cases and speakers; noise control of
 //! the NC9 Pro and Open X2 Pro, whose mark "only anc normal" nobody explains, and the modes "leisure" and "custom pattern";
 //! the gestures of the models that keep some of theirs fixed; spatial audio and LDAC (the earbuds restart), the equalizer, and
 //! the start mode.
@@ -13,6 +15,20 @@
 use super::super::words::{Choice, Press, Side, What};
 use super::super::{Offer, Protocol};
 use super::{Body, Maker, Model, ONE_ZERO, Values, plain, press};
+
+/// A product on Airoha's SDK: its battery alone is read.
+const fn airoha(name: &'static str, names: &'static [&'static str]) -> Model {
+    Model {
+        name,
+        maker: Maker::Tozo,
+        names,
+        protocol: Protocol::TozoAiroha,
+        body: Body::EarbudsOnly,
+        codes: &[],
+        tried: &[],
+        groups: &[],
+    }
+}
 
 static NOISE_1: &[Offer] = &[plain(
     What::Noise,
@@ -191,4 +207,13 @@ pub(super) static TOZO: &[Model] = &[
     tozo("TOZO Z6", &["TOZO Z6"], Body::EarbudsOnly, &[]),
     tozo("TOZO-A1", &["TOZO-A1"], Body::EarbudsOnly, &[]),
     tozo("TOZO-T12", &["TOZO-T12"], Body::EarbudsOnly, &[]),
+    airoha("TOZO-NC2", &["TOZO-NC2"]),
+    airoha("TOZO-NC2 Pro", &["TOZO-NC2 Pro"]),
+    airoha("TOZO-NC7", &["TOZO-NC7"]),
+    airoha("TOZO-NC7 Pro", &["TOZO-NC7 Pro"]),
+    airoha("TOZO NC7", &["TOZO NC7"]),
+    airoha("TOZO NC7 Pro", &["TOZO NC7 Pro"]),
+    airoha("TOZO-NC9 Plus", &["TOZO-NC9 Plus"]),
+    airoha("TOZO-NC9 Pro Max", &["TOZO-NC9 Pro Max"]),
+    airoha("TOZO-T20", &["TOZO-T20"]),
 ];

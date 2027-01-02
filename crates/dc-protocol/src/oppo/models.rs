@@ -362,6 +362,8 @@ impl OppoModel {
             Brand::Iqoo => "iQOO",
             Brand::Jbl => "JBL",
             Brand::Huawei => "Huawei",
+            Brand::Shokz => "Shokz",
+            Brand::Skullcandy => "Skullcandy",
             Brand::Honor => "Honor",
             Brand::Jabra => "Jabra",
             Brand::Soundpeats => "SOUNDPEATS",

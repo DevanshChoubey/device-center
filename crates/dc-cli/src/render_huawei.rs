@@ -26,7 +26,7 @@ pub(crate) fn lines(h: &HuaweiReadings) -> Vec<(String, String)> {
         let label = match ear.part {
             Part::Left => "In ear, left",
             Part::Right => "In ear, right",
-            Part::Case | Part::Single => "In ear",
+            Part::Case | Part::Single | Part::FirstEarbud | Part::SecondEarbud => "In ear",
         };
         let worn = reading(&ear.reading, |v| if *v { "Yes" } else { "No" }.to_owned());
         lines.push((label.to_owned(), worn));

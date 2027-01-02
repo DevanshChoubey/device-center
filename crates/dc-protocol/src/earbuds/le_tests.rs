@@ -436,7 +436,7 @@ fn a_name_over_bluetooth_is_the_model() {
         "QCY",
         "TOZO",
         "H3",
-        "TOZO-NC7",
+        "TOZO-T9",
     ] {
         assert!(model_by_name(name).is_none(), "{name}");
     }

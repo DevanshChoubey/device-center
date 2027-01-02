@@ -24,6 +24,8 @@ pub const BATTERY_REPORT: u16 = 0x0127;
 pub const EAR_EVENT: u16 = 0x2B03;
 /// Changes the noise control mode.
 pub const NOISE_SET: u16 = 0x2B04;
+/// Asks for noise control as the oldest models do: one byte, the mode; also the reply.
+pub const NOISE_OLD: u16 = 0x2B05;
 /// Changes wearing detection.
 pub const WEAR_SET: u16 = 0x2B10;
 /// Asks for wearing detection; also the reply.
@@ -322,6 +324,10 @@ pub enum Request {
     Battery,
     /// Ask for the noise control mode and level.
     Noise,
+    /// Ask the newer way, on a model that may answer either way.
+    NoiseNewer,
+    /// Change the mode in the newer form, with the level left to the earbuds, on such a model.
+    SetNoiseResume(NoiseMode),
     /// Ask for wearing detection.
     WearDetection,
     /// Ask for low latency.
@@ -396,6 +402,13 @@ pub enum Message {
     },
     /// The batteries.
     Batteries(Batteries),
+    /// The noise control mode of the oldest form, which has no level.
+    NoiseOld {
+        /// The mode byte.
+        mode: u8,
+    },
+    /// The mode was changed on the earbuds: what it is now is not said.
+    NoiseChanged,
     /// The noise control mode and level, as bytes.
     Noise {
         /// The mode.
@@ -470,11 +483,14 @@ fn known(frame: &Frame) -> Option<Message> {
             code: text(frame.field(15)).or_else(|| text(frame.field(17))),
         }),
         BATTERY | BATTERY_REPORT => batteries(frame),
+        NOISE_OLD => one(frame.field(1)).map(|mode| Message::NoiseOld { mode }),
         NOISE => {
             let [level, mode] = *exactly(frame.field(1))?;
             Some(Message::Noise { mode, level })
         }
         EARS => ears(frame.field(1), frame.field(2)),
+        // Tag 1: the noise control mode was changed on the earbuds (`PairFree` `docs/huawei/PROTOCOL.md` L149).
+        EAR_EVENT if frame.field(1).is_some() => Some(Message::NoiseChanged),
         EAR_EVENT => ears(frame.field(8), frame.field(9)),
         WEAR => one(frame.field(1)).map(Message::WearDetection),
         LATENCY if frame.field(RESULT).is_some() => Some(Message::Answer(LATENCY)),
@@ -706,7 +722,9 @@ mod tests {
                 right: None
             }
         );
-        assert_eq!(event(1, 2), Message::Other(EAR_EVENT));
+        // Tag 1 is no earbud: the noise control mode was changed on the earbuds (PairFree 67877f4 PROTOCOL.md L149).
+        assert_eq!(event(1, 2), Message::NoiseChanged);
+        assert_eq!(event(2, 1), Message::Other(EAR_EVENT));
     }
 
     // provenance: observed by others: OpenFreebuds d362277 test_honor_3_pro.py (HONOR Earbuds 3 Pro,

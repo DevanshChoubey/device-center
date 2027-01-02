@@ -194,6 +194,7 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     // A question cannot carry a value on the other three; `le_tests.rs` has the answers.
                     (
                         Protocol::Baseus
+                        | Protocol::BaseusWrapped
                         | Protocol::Haylou
                         | Protocol::Qcy
                         | Protocol::QcyNew
@@ -212,14 +213,24 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                         | Protocol::Beats,
                         _,
                     ) => vec![*byte],
-                    // `serial_tests.rs` and `jbl_tests.rs` have the answers.
+                    // A status of 0 comes first, but for the switches of the OpenMeet.
+                    (Protocol::Shokz | Protocol::ShokzMeet2, _) => {
+                        if matches!(read, 0x13..=0x15) {
+                            vec![*byte]
+                        } else {
+                            vec![0, *byte]
+                        }
+                    }
+                    // `serial_tests.rs`, `jbl_tests.rs` and `skullcandy_tests.rs` have the answers.
                     (
                         Protocol::Pixel2020
                         | Protocol::PixelA
                         | Protocol::JblChip
                         | Protocol::JblAb155
                         | Protocol::JblAb1562
-                        | Protocol::JblAb158,
+                        | Protocol::JblAb158
+                        | Protocol::TozoAiroha
+                        | Protocol::SkullcandyRail,
                         _,
                     ) => continue,
                     (Protocol::Technics, What::Noise) => vec![0, *byte, 50, 60],

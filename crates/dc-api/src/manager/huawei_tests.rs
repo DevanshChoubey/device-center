@@ -52,17 +52,12 @@ fn listed_earbuds_say_what_can_be_done_with_them() {
         (
             "HUAWEI FreeLace Pro",
             Brand::Huawei,
-            SettingsSupport::ReadingsOnly,
+            SettingsSupport::CliOnly,
             1,
         ),
+        ("HONOR Earbuds 4", Brand::Honor, SettingsSupport::CliOnly, 3),
         (
-            "HONOR Earbuds 4",
-            Brand::Honor,
-            SettingsSupport::ReadingsOnly,
-            3,
-        ),
-        (
-            "HUAWEI FreeBuds 3",
+            "HUAWEI FreeBuds 3i",
             Brand::Huawei,
             SettingsSupport::ReadingsOnly,
             3,

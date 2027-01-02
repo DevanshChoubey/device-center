@@ -363,6 +363,13 @@ type Pins = &'static [(&'static str, &'static str)];
 /// The entries of [`pinned`].
 const PINNED: &[(SoundcoreModelId, Pins)] = &[
     (
+        SoundcoreModelId::P31i,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2027-01-01",
+        )],
+    ),
+    (
         SoundcoreModelId::LifeTune,
         &[(
             "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
@@ -936,6 +943,42 @@ fn a_silence_check_needs_the_host_list() {
     }
 }
 
+/// Every entry whose source is the maker's own.
+const OFFICIAL: [(SoundcoreModelId, u16); 32] = [
+    (SoundcoreModelId::A20i, 0x0183),
+    (SoundcoreModelId::A20i, 0x0283),
+    (SoundcoreModelId::A20i, 0x0481),
+    (SoundcoreModelId::Liberty2ProPlus, 0x0101),
+    (SoundcoreModelId::Liberty4, 0x0481),
+    (SoundcoreModelId::Liberty4, 0x0681),
+    (SoundcoreModelId::LibertyAir2Pro, 0x0101),
+    (SoundcoreModelId::LibertyAir2Pro, 0x0681),
+    (SoundcoreModelId::Life2Neo, 0x0101),
+    (SoundcoreModelId::LifeA2Nc, 0x0101),
+    (SoundcoreModelId::LifeA2Nc, 0x0681),
+    (SoundcoreModelId::LifeDot2Nc, 0x0101),
+    (SoundcoreModelId::LifeDot2Nc, 0x0681),
+    (SoundcoreModelId::LifeDot2s, 0x0101),
+    (SoundcoreModelId::LifeNote3, 0x0101),
+    (SoundcoreModelId::LifeNote3s, 0x0101),
+    (SoundcoreModelId::LifeQ30, 0x0681),
+    (SoundcoreModelId::LifeQ35, 0x0101),
+    (SoundcoreModelId::LifeQ35, 0x0681),
+    (SoundcoreModelId::LifeTune, 0x0681),
+    (SoundcoreModelId::LifeTunePro, 0x0101),
+    (SoundcoreModelId::LifeTunePro, 0x0681),
+    (SoundcoreModelId::P20i, 0x0183),
+    (SoundcoreModelId::P20i, 0x0187),
+    (SoundcoreModelId::P20i, 0x0283),
+    (SoundcoreModelId::P20i, 0x0481),
+    (SoundcoreModelId::P31i, 0x0681),
+    (SoundcoreModelId::R50iVi, 0x0101),
+    (SoundcoreModelId::R50iVi, 0x0183),
+    (SoundcoreModelId::R50iVi, 0x0187),
+    (SoundcoreModelId::R50iVi, 0x0283),
+    (SoundcoreModelId::R50iVi, 0x0481),
+];
+
 // Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
 // one source, and is listed once.
 #[test]
@@ -975,47 +1018,16 @@ fn every_entry_says_what_kind_of_source_it_has() {
         }
         if let Source::Command { url, date, .. } = second {
             assert!(url.contains("/blob/") && url.contains("#L"), "{label}");
-            assert!(date.starts_with("2026-12-"), "{label}");
+            // read when the entry was written
+            assert!(
+                date.starts_with("2026-12-") || date.starts_with("2027-"),
+                "{label}"
+            );
         }
     }
     official.sort_unstable_by_key(|(m, id)| (format!("{m:?}"), *id));
     official.dedup();
-    assert_eq!(
-        official,
-        [
-            (SoundcoreModelId::A20i, 0x0183),
-            (SoundcoreModelId::A20i, 0x0283),
-            (SoundcoreModelId::A20i, 0x0481),
-            (SoundcoreModelId::Liberty2ProPlus, 0x0101),
-            (SoundcoreModelId::Liberty4, 0x0481),
-            (SoundcoreModelId::Liberty4, 0x0681),
-            (SoundcoreModelId::LibertyAir2Pro, 0x0101),
-            (SoundcoreModelId::LibertyAir2Pro, 0x0681),
-            (SoundcoreModelId::Life2Neo, 0x0101),
-            (SoundcoreModelId::LifeA2Nc, 0x0101),
-            (SoundcoreModelId::LifeA2Nc, 0x0681),
-            (SoundcoreModelId::LifeDot2Nc, 0x0101),
-            (SoundcoreModelId::LifeDot2Nc, 0x0681),
-            (SoundcoreModelId::LifeDot2s, 0x0101),
-            (SoundcoreModelId::LifeNote3, 0x0101),
-            (SoundcoreModelId::LifeNote3s, 0x0101),
-            (SoundcoreModelId::LifeQ30, 0x0681),
-            (SoundcoreModelId::LifeQ35, 0x0101),
-            (SoundcoreModelId::LifeQ35, 0x0681),
-            (SoundcoreModelId::LifeTune, 0x0681),
-            (SoundcoreModelId::LifeTunePro, 0x0101),
-            (SoundcoreModelId::LifeTunePro, 0x0681),
-            (SoundcoreModelId::P20i, 0x0183),
-            (SoundcoreModelId::P20i, 0x0187),
-            (SoundcoreModelId::P20i, 0x0283),
-            (SoundcoreModelId::P20i, 0x0481),
-            (SoundcoreModelId::R50iVi, 0x0101),
-            (SoundcoreModelId::R50iVi, 0x0183),
-            (SoundcoreModelId::R50iVi, 0x0187),
-            (SoundcoreModelId::R50iVi, 0x0283),
-            (SoundcoreModelId::R50iVi, 0x0481),
-        ]
-    );
+    assert_eq!(official, OFFICIAL);
 }
 
 #[test]
@@ -1056,4 +1068,19 @@ fn a3951_family_only_writes_documented_noise_control() {
         assert_mode_is_taken(model, &[0, 0, 0, 0]);
         assert!(carried_off(model, &[0, 0, 0, 11]).is_some());
     }
+}
+
+// rule H2: OpenSCQ30 alone names these two settings for the Life P2 Mini, and the maker's app shows only that it builds the
+// A3944 with the A3948's classes, which the reading itself says does not prove equal abilities.
+#[test]
+fn the_life_p2_mini_is_only_read() {
+    let sends = MODEL_SENDS
+        .iter()
+        .find(|s| s.model == SoundcoreModelId::LifeP2Mini)
+        .unwrap();
+    let Sends::Only(sends) = sends.sends else {
+        panic!("{sends:?}");
+    };
+    let ids: Vec<u16> = sends.iter().map(|s| s.id).collect();
+    assert_eq!(ids, [0x0101]);
 }

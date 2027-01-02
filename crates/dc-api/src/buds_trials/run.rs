@@ -293,8 +293,14 @@ async fn send_back(
     let Ok(mut line) = Line::of(shared, running.device) else {
         return stuck(StuckBy::Away);
     };
-    let is = known(&line.state.borrow()).map(|(t, f)| running.is.is(t.model, t.trial, f));
     let tried = running.tried();
+    // The device is the one the value was read from: the same model with the same firmware.
+    let is = {
+        let s = line.state.borrow();
+        let firmware = s.firmware.value().filter(|f| !f.trim().is_empty());
+        let now = s.model.zip(firmware);
+        now.map(|(model, firmware)| running.is.is(model, running.is.trial, firmware))
+    };
     let (Some(is), Some(tried)) = (is, tried) else {
         // Its firmware was not read yet.
         return stuck(StuckBy::Away);

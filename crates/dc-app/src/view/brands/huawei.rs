@@ -10,7 +10,7 @@ use dc_api::huawei::{
     AWARENESS_TIMES, AwarenessTime, CancellingLevel, EqPreset, Feature, HOLD_ACTIONS, HOLD_MODES,
     HoldAction, HoldModes, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Side, TapAction,
     model_of, no_way_back, presets, refuses, settable_modes, settings_not_tried, tap_no_way_back,
-    taps,
+    taps, worn_only_note,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Part, PartReading};
@@ -43,14 +43,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 
     k.group("Noise control");
     if has(Feature::NoiseControl) {
-        k.modes(
-            "Noise control",
-            &r.noise_control,
-            &segments(model),
-            |m| mode(*m).to_owned(),
-            |m| Setting::Huawei(HuaweiSetting::NoiseControl(m)),
-        )
-        .read_only(refuses(model, Feature::NoiseControl));
+        noise_control(&mut k, s, model, r);
     }
     if has(Feature::CancellingLevel) {
         let levels: Vec<(String, CancellingLevel)> =
@@ -115,6 +108,21 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         }
     }
     Some(k.finish())
+}
+
+/// The noise control modes, and what is said where earbuds that must be worn did not confirm one.
+fn noise_control(k: &mut Kit<'_>, s: &DeviceSnapshot, model: &HuaweiModel, r: &HuaweiReadings) {
+    k.modes(
+        "Noise control",
+        &r.noise_control,
+        &segments(model),
+        |m| mode(*m).to_owned(),
+        |m| Setting::Huawei(HuaweiSetting::NoiseControl(m)),
+    )
+    .read_only(refuses(model, Feature::NoiseControl));
+    if let Some(note) = worn_only_note(s) {
+        k.reason(note);
+    }
 }
 
 /// AI awareness, and how long it lasts while it is on.
@@ -219,7 +227,7 @@ fn worn_title(ear: &PartReading<bool>) -> Option<&'static str> {
     match ear.part {
         Part::Left => Some("Left earbud in your ear"),
         Part::Right => Some("Right earbud in your ear"),
-        Part::Case | Part::Single => None,
+        Part::Case | Part::Single | Part::FirstEarbud | Part::SecondEarbud => None,
     }
 }
 

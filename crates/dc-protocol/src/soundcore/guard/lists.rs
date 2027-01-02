@@ -152,6 +152,19 @@ const fn official(
     }
 }
 
+/// An official line read on 2027-01-01.
+const fn read_2027_01_01(mut entry: ModelSend) -> ModelSend {
+    if let Source::Command { name, id, url, .. } = entry.second {
+        entry.second = Source::Command {
+            name,
+            id,
+            url,
+            date: "2027-01-01",
+        };
+    }
+    entry
+}
+
 /// An official line read on 2026-12-31.
 const fn read_2026_12_31(mut entry: ModelSend) -> ModelSend {
     if let Source::Command { name, id, url, .. } = entry.second {
@@ -231,6 +244,36 @@ const fn a3949_buttons(first: &'static str) -> ModelSend {
             place: "the touch block read by A3948AnalysisService.e1, the command in the table of Cmm2CmdData",
         },
     ))
+}
+
+/// Where the maker's app reads and writes the noise control of the P31i.
+const P31I_APP: &str = "D1202AnalysisService.y3 and D1202CmdService.M0 (PairFree docs/soundcore/PROTOCOL.md section 14)";
+const P31I_URL: &str = "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L733-L739";
+const P31I_KIND: SourceKind = SourceKind::Official {
+    app: "Soundcore 5.0.35",
+    place: P31I_APP,
+};
+const fn p31i_noise(first: &'static str) -> ModelSend {
+    read_2027_01_01(official(
+        0x0681,
+        first,
+        "D1202CmdService.M0, 06 81",
+        P31I_URL,
+        P31I_KIND,
+    ))
+}
+const fn p31i_field(field: ModeField) -> FieldSend {
+    FieldSend {
+        field,
+        first: "OpenSCQ30 d1202/structures.rs:31-46, b9d2bab",
+        second: Source::Command {
+            name: "D1202CmdService.M0, 06 81",
+            id: 0x0681,
+            url: P31I_URL,
+            date: "2027-01-01",
+        },
+        kind: P31I_KIND,
+    }
 }
 
 /// The noise control write that `PairFree` built with the vendor's own code for the Liberty 4 (app 3.3.0, `A3953CmdService.q1`): each byte.
@@ -917,10 +960,15 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::P31i,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 d1202.rs and common/device.rs:73 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/d1202_01.83.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 d1202.rs and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/d1202_01.83.txt",
+            ),
+            p31i_noise(
+                "OpenSCQ30 d1202/structures.rs:31-46 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
+            ),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::SleepA30,
@@ -1676,6 +1724,46 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             },
         ],
     },
+    // The app writes the block back with the bytes that it does not show as they were read, so each goes back only with a value that it
+    // names (PairFree docs/soundcore/PROTOCOL.md:733-739, 67877f4). Byte 2 is the side tone.
+    ModeFields {
+        model: SoundcoreModelId::P31i,
+        fields: &[
+            p31i_field(ModeField::Ambient),
+            p31i_field(ModeField::ManualLevel),
+            p31i_field(ModeField::NcMode),
+            p31i_field(ModeField::Transport),
+            p31i_field(ModeField::WindNoise),
+        ],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[
+                    (0x10, 0x15),
+                    (0x20, 0x25),
+                    (0x30, 0x35),
+                    (0x40, 0x45),
+                    (0x50, 0x55),
+                ],
+            },
+            Carried {
+                at: 2,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 3,
+                known: &[(0, 2)],
+            },
+            Carried {
+                at: 4,
+                known: &[(0, 3)],
+            },
+            Carried {
+                at: 6,
+                known: &[(0, 2)],
+            },
+        ],
+    },
     // The adaptive level under the manual one goes back as it was read: a real one has 5 there (r60i-control docs/protocol.md:273).
     ModeFields {
         model: SoundcoreModelId::R60iNc,
@@ -1832,6 +1920,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
 
 /// Models whose changes the sources have, none of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::P31i,
     SoundcoreModelId::A20i,
     SoundcoreModelId::P20i,
     SoundcoreModelId::R50iVi,

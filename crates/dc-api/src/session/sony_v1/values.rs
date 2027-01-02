@@ -320,7 +320,7 @@ pub(super) fn battery_kinds(parts: &[Part]) -> Vec<BatteryKind> {
     for part in parts {
         let kind = match part {
             Part::Single => BatteryKind::Single,
-            Part::Left | Part::Right => BatteryKind::Dual,
+            Part::Left | Part::Right | Part::FirstEarbud | Part::SecondEarbud => BatteryKind::Dual,
             Part::Case => BatteryKind::Case,
         };
         if !kinds.contains(&kind) {
