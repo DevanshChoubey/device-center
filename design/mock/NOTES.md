@@ -2494,7 +2494,7 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 
 ## Zones of Keychron and Lemokey keyboards (2027-01-01, the page of the colour of each key)
 
-A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.
+**Not built into the app for now: changing the zones waits for the owner's yes.** A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.
 
 ## Wooting: colours and brightness (2027-01-01, the page of the colour of each key)
 

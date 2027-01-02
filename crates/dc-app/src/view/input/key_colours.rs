@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours, KeyOffer,
-    KeyPosition, KeySet, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_in_565,
-    key_colour_shown,
+    KeyPosition, KeySet, Painted, ZONE_EFFECTS, ZONES_ARE_CHANGED, ZONES_NOT_TRIED, ZoneLook,
+    key_colour_in_565, key_colour_shown,
 };
 
 use super::super::galaxy::WriteLine;
@@ -541,6 +541,10 @@ impl Told<'_> {
     }
 
     fn zones(&self, chosen: &[KeyPosition], free: bool) -> Option<ZonesView> {
+        // No row and no chip of them while they are not changed from here.
+        if !ZONES_ARE_CHANGED {
+            return None;
+        }
         if self.now.zones.keys.is_empty() {
             return None;
         }

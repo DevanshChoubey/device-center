@@ -71,8 +71,9 @@ pub use json::{
     macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_colours::{
-    KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED,
-    ZoneLook, Zones, has_key_colours, key_colour_in_565, key_colour_shown, key_lights_seen,
+    KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours, Painted, ZONE_EFFECTS,
+    ZONES_ARE_CHANGED, ZONES_NOT_TRIED, ZoneLook, Zones, has_key_colours, key_colour_in_565,
+    key_colour_shown, key_lights_seen,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};

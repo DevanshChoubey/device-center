@@ -315,13 +315,10 @@ fn no_message_reaches_beyond_the_last_light() {
             "{command}"
         );
     }
-    // The zones: no zone but the two, nothing beyond the last light or the last place of a list, and in a list no effect from the zones on.
-    assert!(allowed(&[12, 0, 29]) && allowed(&[13, 0, 2, 1, 0]) && allowed(&[14, 1, 3, 2]));
-    assert!(!allowed(&[12, 100, 29]) && !allowed(&[12, 0, 30]) && !allowed(&[13, 0, 2, 2, 0]));
-    assert!(!allowed(&[13, 0, 29]) && !allowed(&[14, 2, 0, 1]) && !allowed(&[14, 0, 3, 3]));
-    assert!(allowed(&[15, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0]));
-    assert!(!allowed(&[15, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0]));
-    assert!(!allowed(&[15, 0, 5, 1, 1, 0, 0, 0, 0, 0, 0, 0]));
+    // The zones are asked for. What sets them is never sent: `the_zones_are_read_and_not_set_until_the_owner_says_yes`.
+    assert!(allowed(&[12, 0, 29]) && allowed(&[14, 1, 3, 2]));
+    assert!(!allowed(&[12, 100, 29]) && !allowed(&[12, 0, 30]));
+    assert!(!allowed(&[14, 2, 0, 1]) && !allowed(&[14, 0, 3, 3]));
     let lines = LIGHTS.lines().filter(|l| !l.starts_with('#'));
     let counts = lines.map(|l| l.split(' ').nth(2).unwrap().parse::<u8>().unwrap());
     let counts: Vec<_> = counts.collect();
@@ -408,45 +405,40 @@ fn the_zones_of_the_keys_and_their_effects_are_read() {
     assert_eq!(keyboard.changes(), NOTHING_SENT);
 }
 
-// derived-upstream: `Keychron/qmk_firmware` 57e682ca, `keyboards/keychron/common/rgb/keychron_rgb.c` L212-L280.
+/// `A80D` and `A80F` were on the never-sent list, and the list shown to the owner did not name zones.
 #[test]
-fn keys_go_to_a_zone_which_gets_an_effect_and_both_come_back() {
+fn the_zones_are_read_and_not_set_until_the_owner_says_yes() {
+    for command in [0xA80D, 0xA80F] {
+        let never = crate::input::via::NEVER_SENT
+            .iter()
+            .find(|n| n.command == command);
+        assert_eq!(never.unwrap().why, "waits for the owner's yes");
+    }
+    for write in [
+        &[13, 0, 2, 1, 0][..],
+        &[15, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0],
+    ] {
+        let mut report = vec![0, 0xA8];
+        report.extend(write);
+        report.resize(MESSAGE + 1, 0);
+        assert!(!guard::allowed(Family::Via, &report), "{write:?}");
+    }
     let mut keyboard = Keyboard::new();
     let copy = keyboard.read().copy().clone();
-    let end = keyboard.wish(Wish::Zone(vec![W, A], 1));
-    let End::Confirmed(said) = end else {
-        panic!("{end:?}");
-    };
-    assert_eq!(said.zones().into_iter().filter(|z| z.1 == 1).count(), 2);
     let look = ZoneLook {
         effect: 1,
         colour: GREEN,
         speed: 100,
     };
-    assert!(matches!(
-        keyboard.wish(Wish::ZoneLook(1, look)),
-        End::Confirmed(_)
-    ));
-    // The first place has it, and the others are empty.
-    assert_eq!(keyboard.lists[5][..4], [1, 85, 255, 100]);
-    assert!(keyboard.lists[6..10].iter().all(|e| e[0] == 0));
-    assert_eq!(keyboard.lists[0][0], 5, "the other zone is as it was");
-    assert!(matches!(keyboard.wish(Wish::ShowZones), End::Confirmed(_)));
-    assert_eq!(keyboard.effect[0], 24);
-    assert!(matches!(
-        keyboard.wish(Wish::ZonesBack(copy.clone())),
-        End::Confirmed(_)
-    ));
-    assert!(matches!(
-        keyboard.wish(Wish::EffectBack(copy.clone())),
-        End::Confirmed(_)
-    ));
-    let after = keyboard.read();
-    assert!(after.has_the_zones_of(&copy) && after.has_the_effect_of(&copy));
-    assert_eq!(
-        keyboard.stored, 3,
-        "once for each change of lights or zones"
-    );
+    for wish in [
+        Wish::Zone(vec![W, A], 1),
+        Wish::ZoneLook(1, look),
+        Wish::ShowZones,
+        Wish::ZonesBack(copy),
+    ] {
+        assert!(matches!(keyboard.wish(wish), End::Refused(_)));
+        assert_eq!(keyboard.changes(), NOTHING_SENT);
+    }
 }
 
 #[test]

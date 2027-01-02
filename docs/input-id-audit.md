@@ -2771,6 +2771,8 @@ colours has the number 23.
 
 ### Zones of Keychron and Lemokey
 
+**Read only for now.** `A8 0D` and `A8 0F`, which set them, are on the never-sent list until the owner says yes (2027-01-02): the list shown to the owner did not name zones. No row of them is in the app, and `dcx` refuses. What follows is what was built and comes back with that yes.
+
 Added 2027-01-01 from the maker's firmware, `Keychron/qmk_firmware` 57e682ca, `keyboards/keychron/common/rgb/keychron_rgb.c` L212-L280, `mixed_rgb.c` and `keychron_rgb_type.h`; **no keyboard was read or changed**. `A8 0B` says how many zones and how many effects in the list of each (2 and 5; else nothing of this is shown), `0C`/`0D` the zone of every light, `0E`/`0F` the effects of a zone (effect, hue, saturation, speed, time in ms); effect 24 shows them, `A8 02` keeps them. The guard takes no other zone, nothing beyond the last light, no place beyond the fifth and no effect from 24 on in a list. A copy of zones and lists is on the disk with the colours before the first change. Effect numbers are those of the 21 animations that all 171 listed keyboards have.
 
 ### Magnetic keys of Keychron and Lemokey

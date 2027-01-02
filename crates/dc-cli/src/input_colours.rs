@@ -6,7 +6,8 @@ use clap::Subcommand;
 use dc_api::Ticket;
 use dc_api::input_devices::{
     Colour, InputDevices, InputKeys, KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours,
-    KeyPosition, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, has_key_colours,
+    KeyPosition, Painted, ZONE_EFFECTS, ZONES_ARE_CHANGED, ZONES_NOT_TRIED, ZoneLook,
+    has_key_colours,
 };
 use dc_core::DeviceId;
 
@@ -123,6 +124,17 @@ pub(crate) fn run(
     };
     if let Some(warning) = warning(command, now.stores_before_reading()) {
         writeln!(std::io::stderr().lock(), "{warning}")?;
+    }
+    let of_zones = matches!(
+        command,
+        ColoursCommand::Zone { .. }
+            | ColoursCommand::ZoneEffect { .. }
+            | ColoursCommand::ShowZones
+            | ColoursCommand::ZonesBack
+    );
+    if of_zones && !ZONES_ARE_CHANGED {
+        let text = "Changing the zones is not offered yet: it waits for the owner's yes.";
+        return Err(Failure::new(1, text));
     }
     let Some(ticket) = send(devices, id, keys, &now, command)? else {
         return Ok(0);
@@ -324,11 +336,11 @@ fn list(keys: &InputKeys, now: &KeyColours, ids: (u16, u16)) -> Result<u8, Failu
         ))?;
     }
     if !now.zones.looks.is_empty() {
-        say(if now.zones.shown {
-            "The keyboard shows the zones."
-        } else {
-            ZONES_HIDDEN
-        })?;
+        if now.zones.shown {
+            say("The keyboard shows the zones.")?;
+        } else if ZONES_ARE_CHANGED {
+            say(ZONES_HIDDEN)?;
+        }
     }
     say(KEY_COLOURS_NOT_TRIED)?;
     Ok(0)

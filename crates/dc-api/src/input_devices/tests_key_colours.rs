@@ -259,44 +259,18 @@ fn without_a_copy_there_is_nothing_to_put_back_and_unplugged_it_says_nothing() {
     assert_eq!(rig.keyboard.with(|k| k.writes), 0);
 }
 
-/// A copy of an older version has the colours and no zones. It must not count as all that the keyboard had.
+/// Changing the zones waits for the owner's yes: they are read, and nothing of them is set.
 #[test]
-fn a_copy_without_zones_is_completed_before_the_first_change_of_a_zone() {
+fn the_zones_are_read_and_a_change_of_them_is_refused() {
     let rig = rig();
-    let mut lists = vec![[0_u8; 8]; 10];
-    // The maker's rotation of the first zone: two effects that take turns.
-    lists[0] = [5, 0, 255, 127, 0x88, 0x13, 0, 0];
-    lists[1] = [2, 10, 255, 127, 0x88, 0x13, 0, 0];
-    lists[5] = [2, 0, 255, 127, 0x88, 0x13, 0, 0];
-    let had = (vec![0_u8; 84], lists);
+    let had = (vec![0_u8; 84], vec![[0_u8; 8]; 10]);
     rig.keyboard.with(|k| k.zones = Some(had.clone()));
-    // A change of a colour makes the copy; then it is as an older version wrote it.
-    let done = Ok(Painted::Confirmed);
-    assert_eq!(rig.service.paint_keys(rig.id, vec![(W, RED)]).wait(), done);
-    let file = rig.keyboard.with(|k| k.copy.clone());
-    let mut kept: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    let light = kept[0]["had"].as_object_mut().unwrap();
-    light.remove("zones");
-    light.remove("lists");
-    std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
     rig.service.read_key_colours(rig.id).wait().unwrap();
+    assert!(rig.colours().zones.keys.contains(&(W, 0)));
+    let refused = rig.service.put_keys_in_zone(rig.id, vec![W], 1).wait();
     assert!(
-        !rig.colours().zones.changed,
-        "nothing was saved to put back"
+        matches!(refused, Err(ApiError::Refused { .. })),
+        "{refused:?}"
     );
-
-    let look = ZoneLook {
-        effect: 1,
-        colour: RED,
-        speed: 127,
-    };
-    assert_eq!(rig.service.set_zone_look(rig.id, 0, look).wait(), done);
-    assert_eq!(
-        rig.service.put_keys_in_zone(rig.id, vec![W], 1).wait(),
-        done
-    );
-    assert!(rig.colours().zones.changed);
-    assert_eq!(rig.service.put_zones_back(rig.id).wait(), done);
     assert_eq!(rig.keyboard.with(|k| k.zones.clone()), Some(had));
 }

@@ -70,47 +70,16 @@ fn zoned() -> KeyColours {
     now
 }
 
+/// Changing the zones waits for the owner's yes (`ZONES_ARE_CHANGED`).
 #[test]
-fn keys_go_to_a_zone_and_a_zone_gets_an_effect() {
-    let (mut rig, fake) = open(&zoned());
-    shows(
+fn a_keyboard_with_zones_shows_no_row_and_no_chip_of_them() {
+    let (rig, fake) = open(&zoned());
+    hides(
         "zones",
         &rig,
-        &[
-            "Zones",
-            "Zone 1: All colours",
-            "Zone 2: One colour",
-            "4 keys in it.",
-            "The keyboard shows something else",
-        ],
+        &["Zones", "Put the chosen keys in", "Put the zones back"],
     );
-    assert!(has(&rig, "Another effect takes turns with it"));
-    rig.click("W A S D");
-    rig.click("Zone 1");
-    assert_eq!(paints(&fake), vec![PaintAsk::Zone(WASD.to_vec(), 0)]);
-    assert!(has(&rig, "Waiting for Keychron Q1 to confirm the zones"));
-    let end = Ok(Painted::Confirmed);
-    ends(&mut rig, &fake, end.clone(), zoned());
-    fake.0.lock().unwrap().paint_ends = None;
-    // Each zone has the same chips; those of zone 2 come last.
-    rig.click_last("Breathing");
-    let look = ZoneLook {
-        effect: 2,
-        colour: GREEN,
-        speed: 127,
-    };
-    assert_eq!(paints(&fake).last(), Some(&PaintAsk::Look(1, look)));
-    ends(&mut rig, &fake, end.clone(), zoned());
-    fake.0.lock().unwrap().paint_ends = None;
-    rig.click("Show them");
-    assert_eq!(paints(&fake).last(), Some(&PaintAsk::ShowZones));
-    ends(&mut rig, &fake, end, zoned());
-    fake.0.lock().unwrap().paint_ends = None;
-    rig.click("Put the zones back");
-    assert_eq!(paints(&fake).last(), Some(&PaintAsk::ZonesBack));
-    // A keyboard without zones has none of this.
-    let (rig, _) = open(&says(&[], false));
-    hides("no zones", &rig, &["Zones", "Put the chosen keys in"]);
+    assert_eq!(paints(&fake), vec![]);
 }
 
 fn hidden(red: &[KeyPosition]) -> KeyColours {
@@ -343,11 +312,6 @@ fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let draft = ["W A S D", "Colour: Red"];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
-        let (mut rig, _) = open_in(&zoned(), mode);
-        rig.resize(1140.0, 2000.0, 1.0);
-        rig.advance_ms(100);
-        rig.snapshot(&format!("input_colours_zones_{theme}"));
-        results.extend(rig.take_snapshot_results());
         let (mut rig, _) = open_in(&wooting(), mode);
         rig.advance_ms(100);
         rig.snapshot(&format!("input_colours_brightness_{theme}"));

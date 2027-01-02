@@ -20,7 +20,7 @@ use dc_core::input_keys::KeyPosition;
 use super::read::{colour as colour_of, hue_and_saturation};
 use super::{Ask, LightForm, LightValue, Outcome, Question, boards, version};
 use crate::input::Exchange;
-use crate::input::key_colours::{End, KeyColours, LightCopy, Talk, Wish};
+use crate::input::key_colours::{End, KeyColours, LightCopy, Talk, Wish, ZONES_ARE_CHANGED};
 
 /// Which keyboard has how many lights: `scripts/keychron-colours.py`.
 static LIGHTS: &str = include_str!("colours.txt");
@@ -472,6 +472,13 @@ impl Dialog {
 
     /// What the keyboard should have then.
     fn wanted(&self, wish: &Wish) -> Result<LightCopy, &'static str> {
+        let of_zones = matches!(
+            wish,
+            Wish::Zone(..) | Wish::ZoneLook(..) | Wish::ShowZones | Wish::ZonesBack(_)
+        );
+        if of_zones && !ZONES_ARE_CHANGED {
+            return Err("changing the zones waits for the owner's yes");
+        }
         let mut asked = self.now.clone();
         let light = |position: KeyPosition| {
             let of = |(place, _): &&(u8, u8)| KeyPosition::from(*place) == position;

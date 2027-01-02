@@ -41,6 +41,10 @@ pub struct LightCopy {
     pub(super) profile: Option<u8>,
 }
 
+/// Whether the zones of a keyboard are changed from here. Not until the owner says yes: what sets them (`A80D`, `A80F`) was on the
+/// never-sent list. They are read as before.
+pub const ZONES_ARE_CHANGED: bool = false;
+
 /// The effects that can be given to a zone, by their number and what they do: those of the firmware's list that a person can tell apart by this name.
 /// The numbers are those of the keyboards in the list, which all have the same animations (`scripts/keychron-colours.py`).
 pub const ZONE_EFFECTS: &[(u8, &str)] = &[

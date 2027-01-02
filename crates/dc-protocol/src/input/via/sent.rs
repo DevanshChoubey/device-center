@@ -594,22 +594,10 @@ pub static SENT: &[Sent] = &[
         common!("rgb/keychron_rgb.c#L219-L227"),
     ),
     lights(
-        0xA80D,
-        "set the zones of a few lights",
-        Purpose::Change { read_back: 0xA80C },
-        common!("rgb/keychron_rgb.c#L229-L239"),
-    ),
-    lights(
         0xA80E,
         "the effects of a zone",
         Purpose::Ask,
         common!("rgb/keychron_rgb.c#L242-L258"),
-    ),
-    lights(
-        0xA80F,
-        "set the effects of a zone",
-        Purpose::Change { read_back: 0xA80E },
-        common!("rgb/keychron_rgb.c#L260-L280"),
     ),
     not_seen(
         0xA901,

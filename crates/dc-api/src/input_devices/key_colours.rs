@@ -10,7 +10,7 @@ use dc_core::input::Colour;
 use dc_core::input_keys::KeyPosition;
 use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::key_colours::{self, End, LightCopy, Talk, Wish};
-pub use dc_protocol::input::key_colours::{ZONE_EFFECTS, ZoneLook};
+pub use dc_protocol::input::key_colours::{ZONE_EFFECTS, ZONES_ARE_CHANGED, ZoneLook};
 use serde::{Deserialize, Serialize};
 
 use super::backups::Failure;
