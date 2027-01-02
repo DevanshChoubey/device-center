@@ -172,10 +172,10 @@ fn read_only(key: &RawKey) -> Option<&'static str> {
 
 /// What a button does where a hand can click it: not the DPI button, which is under the mouse. A click anywhere else does not count as one.
 fn usable(key: &RawKey) -> KeyAction {
-    if key.position != 0x13 {
-        decode(key.block)
-    } else {
+    if key.position == 0x13 {
         KeyAction::Off
+    } else {
+        decode(key.block)
     }
 }
 
