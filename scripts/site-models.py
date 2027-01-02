@@ -181,7 +181,7 @@ NAMES = {
     "vivo": ("vivo/models.rs", r'(?:\b(?:run|listed)\(\s*|\bname: )"([^"]+)"', ("vivo", "iQOO")),
     "vivo and iQOO": ("vivo/models.rs", r'(?:\b(?:run|listed)\(\s*|\bname: )"([^"]+)"', ("vivo", "iQOO")),
     "Huawei": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HUAWEI [^"]+)"', ("HUAWEI",)),
-    "Honor": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HONOR [^"]+)"', ("HONOR",)),
+    "Honor": ("huawei/models.rs", r'(?:\b(?:named|honor|honor_noise)\(\s*|\bname: )"(HONOR [^"]+)"', ("HONOR",)),
     "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"(Jabra [^"]+)"', ("Jabra",)),
     "SOUNDPEATS and TRUEFREE": ("earbuds/models/soundpeats.rs", r'\b(?:peats|tried|truefree)\(&\["([^"]+)"', ("SOUNDPEATS", "TRUEFREE")),
     "EarFun": ("earbuds/models/earfun.rs", r'\bown\(&\["([^"]+)"', ("EarFun",)),
@@ -190,12 +190,17 @@ NAMES = {
     "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
     "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
     "QCY": ("earbuds/models/qcy.rs earbuds/models/qcy_items.rs", r'\b(?:qcy\(|items\(&\[)"([^"]+)"', ("QCY",)),
-    "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
+    "TOZO": ("earbuds/models/tozo.rs", r'\b(?:tozo|airoha)\("([^"]+)"', ("TOZO",)),
+    "Baseus": ("earbuds/models/baseus.rs", r'\b(?:direct|wrapped)\(\s*&\[\s*"([^"]+)"', ("Baseus",)),
+    "Shokz": ("earbuds/models/shokz.rs", r'\bshokz\(\s*&\[\s*"([^"]+)"', ()),
+    "Skullcandy": ("earbuds/models/skullcandy.rs", r'\bskullcandy\(&\["([^"]+)"', ()),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),
     "Bose": ("bose/models.rs", r'"([^"]+)"', ()),
 }
+# Brands with fewer models than a list that was read right has otherwise.
+FEWEST = {"Skullcandy": 2}
 # Brands whose file has more than its models in quotes: good for checking a name, not for "the other ones".
 NOT_WHOLE = {"Cambridge Audio", "Sennheiser", "Bose"}
 
@@ -286,7 +291,7 @@ def names_in_code(root, brand):
     text = "\n".join(read(root, f"{PROTOCOL}/{one}") for one in path.split()).split("#[cfg(test)]")[0]
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
     found = list(dict.fromkeys(re.findall(form, text))) + KNOWN_TOO.get(brand, [])
-    if len(found) < 3:
+    if len(found) < FEWEST.get(brand, 3):
         raise Unreadable(f"{PROTOCOL}/{path}: found {len(found)} names")
     return found
 
