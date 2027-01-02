@@ -3,7 +3,7 @@
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 
 use super::super::headphones::footnote_of;
-use super::super::sony_touch::write_line;
+use super::super::sony_touch::{note_line, write_line};
 use super::keys::{Cell, back_icon};
 use super::light::{Picked as Swatch, Picker, ink};
 use super::{Intent, Page, notice, opened, page_of, plain};
@@ -15,8 +15,9 @@ use crate::theme::text::ROW_SUB;
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::key_colours::{
-    CANCEL, COLOUR_OF_EACH_KEY, COLOURS_HEAD, ColourStep, ColoursView, NotSent, ON_THE_KEYBOARD,
-    SAVE, colours_line, colours_page,
+    BRIGHTNESS, BrightnessView, CANCEL, COLOUR_OF_EACH_KEY, COLOURS_HEAD, ColourStep, ColoursView,
+    LEVELS, NotSent, ON_THE_KEYBOARD, PUT_KEYS_IN, SAVE, ZONES, ZonesView, colours_line,
+    colours_page,
 };
 use crate::view::input::{self, Drawing, Picked, Shown};
 use crate::view::time::Now;
@@ -111,6 +112,108 @@ impl Page<'_> {
         back.clone().filter(|_| clicked).or(picked)
     }
 
+    fn brightness(
+        &self,
+        ui: &mut Ui,
+        view: &BrightnessView,
+        svgs: &mut Svgs,
+    ) -> Option<ColourStep> {
+        let mut step = None;
+        let spec = plain(&view.now, None, None);
+        row_with(ui, svgs, &spec, self.pal, |ui| {
+            if let Some(old) = view.back
+                && btn(
+                    ui,
+                    "Put it back",
+                    BtnKind::Plain,
+                    true,
+                    view.enabled,
+                    self.pal,
+                )
+                .clicked()
+            {
+                step = Some(ColourStep::Brightness(old));
+            }
+        });
+        note_line(ui, &view.note, self.pal);
+        let labels: Vec<&str> = LEVELS.iter().map(|(words, _)| *words).collect();
+        if let Some(clicked) = self.chips_from(ui, (0.0, 0.0), &labels, view.on, view.enabled)
+            && let Some((_, level)) = LEVELS.get(clicked)
+        {
+            step = Some(ColourStep::Brightness(*level));
+        }
+        let again = write_line(ui, &view.line, None, self.pal);
+        step.or(again)
+    }
+
+    /// "Zones": the keys of each, what each shows, and whether the keyboard shows them.
+    fn key_zones(&self, ui: &mut Ui, view: &ZonesView, svgs: &mut Svgs) -> Option<ColourStep> {
+        let mut step = None;
+        let pal = self.pal;
+        let spec = plain(PUT_KEYS_IN, None, None);
+        row_with(ui, svgs, &spec, pal, |ui| {
+            for row in view.rows.iter().rev() {
+                let label = format!("Zone {}", u16::from(row.zone) + 1);
+                let can = view.enabled && !view.keys.is_empty();
+                if btn(ui, &label, BtnKind::Plain, true, can, pal).clicked() {
+                    step = Some(ColourStep::Zone(view.keys.clone(), row.zone));
+                }
+            }
+        });
+        for row in &view.rows {
+            let spec = plain(&row.title, Some(&row.sub), None);
+            row_with(ui, svgs, &spec, pal, |_| {});
+            let labels: Vec<&str> = row.effects.iter().map(|(_, words, _)| *words).collect();
+            let on = row.effects.iter().position(|(.., on)| *on);
+            if let Some(clicked) = self.chips_from(ui, (0.0, 0.0), &labels, on, view.enabled)
+                && let Some((effect, ..)) = row.effects.get(clicked)
+            {
+                step = Some(row.with_effect(*effect));
+            }
+            let title = if row.zone == 0 {
+                "Colour of zone 1"
+            } else {
+                "Colour of zone 2"
+            };
+            let swatches = Picker {
+                tone: self.tone,
+                pal,
+                title,
+                now: Some(row.colour),
+                waits: None,
+                off: None,
+                enabled: view.enabled,
+            };
+            if let Some(Swatch::Colour(colour)) =
+                swatches.show(ui, self.id.with(("zone colour", row.zone)))
+            {
+                step = Some(row.with_colour(colour));
+            }
+        }
+        let (title, can_show) = view.shown;
+        let spec = plain(title, None, None);
+        row_with(ui, svgs, &spec, pal, |ui| {
+            if can_show && btn(ui, "Show them", BtnKind::Plain, true, view.enabled, pal).clicked() {
+                step = Some(ColourStep::ShowZones);
+            }
+            if view.back
+                && btn(
+                    ui,
+                    "Put the zones back",
+                    BtnKind::Plain,
+                    true,
+                    view.enabled,
+                    pal,
+                )
+                .clicked()
+            {
+                step = Some(ColourStep::ZonesBack);
+            }
+        });
+        let again = write_line(ui, &view.line, None, pal);
+        step.or(again)
+    }
+
     /// `.in-foot`: what is chosen and not sent, with "Cancel" and "Save".
     fn not_sent(&self, ui: &mut Ui, r: &NotSent) -> Option<ColourStep> {
         let room = ui.available_width() - 2.0 * ROW_PAD_X - BUTTONS;
@@ -183,20 +286,36 @@ pub fn show(
             step = asked.or(again).or(step.take());
         });
     }
-    group_title(ui, ON_THE_KEYBOARD, pal);
-    group(ui, pal, |ui| {
-        let r = &view.shown;
-        let spec = plain(r.title, Some(r.sub), None);
-        let mut clicked = false;
-        row_with(ui, svgs, &spec, pal, |ui| {
-            if let Some((label, _)) = &r.button {
-                clicked = btn(ui, label, BtnKind::Plain, true, r.enabled, pal).clicked();
-            }
+    if let Some(r) = &view.shown {
+        group_title(ui, ON_THE_KEYBOARD, pal);
+        group(ui, pal, |ui| {
+            let spec = plain(r.title, Some(r.sub), None);
+            let mut clicked = false;
+            row_with(ui, svgs, &spec, pal, |ui| {
+                if let Some((label, _)) = &r.button {
+                    clicked = btn(ui, label, BtnKind::Plain, true, r.enabled, pal).clicked();
+                }
+            });
+            let again = write_line(ui, &r.line, r.retry.as_ref(), pal);
+            let does = r.button.as_ref().map(|(_, does)| does.clone());
+            step = does.filter(|_| clicked).or(again).or(step.take());
         });
-        let again = write_line(ui, &r.line, r.retry.as_ref(), pal);
-        let does = r.button.as_ref().map(|(_, does)| does.clone());
-        step = does.filter(|_| clicked).or(again).or(step.take());
-    });
+    }
+    if let Some(light) = &view.brightness {
+        group_title(ui, BRIGHTNESS, pal);
+        group(ui, pal, |ui| {
+            let asked = draw.brightness(ui, light, svgs);
+            step = asked.or(step.take());
+        });
+    }
+    if let Some(zones) = &view.zones {
+        group_title(ui, ZONES, pal);
+        group(ui, pal, |ui| {
+            let asked = draw.key_zones(ui, zones, svgs);
+            step = asked.or(step.take());
+        });
+        footnote_of(ui, &zones.footnote, pal);
+    }
     footnote_of(ui, &view.footnote, pal);
     step.map(|step| Intent::KeyColours(id, step))
 }

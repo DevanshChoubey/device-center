@@ -125,6 +125,8 @@ pub fn function_word(function: MouseFunction) -> String {
 const HOLD_LAYER: &str = "hold-layer-";
 const TOGGLE_LAYER: &str = "toggle-layer-";
 const LAYER_BELOW: &str = "layer-below";
+const NEXT_LAYER: &str = "next-key-layer-";
+const NEXT_HELD: &str = "next-key-";
 const HELD: &str = "/hold-";
 
 /// The word for something a key does with the layers, or while it is held: "hold-layer-2", "a/hold-ctrl".
@@ -135,6 +137,11 @@ fn layer_word(key: LayerKey) -> String {
         LayerKey::Below => LAYER_BELOW.to_owned(),
         LayerKey::Held(layer) => format!("{HOLD_LAYER}{}", one(layer)),
         LayerKey::OnOff(layer) => format!("{TOGGLE_LAYER}{}", one(layer)),
+        LayerKey::ForNext(layer) => format!("{NEXT_LAYER}{}", one(layer)),
+        LayerKey::HeldForNext(held) => {
+            let held = KeyStroke::new(held, 0).map_or_else(String::new, stroke_word);
+            format!("{NEXT_HELD}{held}")
+        }
         LayerKey::TapOrHold { tap, held } => {
             let held = KeyStroke::new(held, 0).map_or_else(String::new, stroke_word);
             format!("{}{HELD}{held}", tapped(tap))
@@ -158,6 +165,13 @@ fn layer_of(word: &str) -> Option<LayerKey> {
     }
     if let Some(digits) = word.strip_prefix(TOGGLE_LAYER) {
         return number(digits).map(LayerKey::OnOff);
+    }
+    if let Some(digits) = word.strip_prefix(NEXT_LAYER) {
+        return number(digits).map(LayerKey::ForNext);
+    }
+    if let Some(held) = word.strip_prefix(NEXT_HELD) {
+        let held = stroke_of(held).filter(|key| key.usage() == 0)?.modifiers();
+        return Some(LayerKey::HeldForNext(held));
     }
     let (tap, held) = word.split_once(HELD)?;
     let tap = stroke_of(tap).filter(|key| key.modifiers() == 0)?.usage();

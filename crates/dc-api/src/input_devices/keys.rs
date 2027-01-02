@@ -338,6 +338,15 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Job(position, change))
     }
 
+    /// Puts another profile of the keyboard in use, on a keyboard that says which ones it has ([`MoreKeys::profiles`]); `at` counts from 0 in its
+    /// order. No key is changed: its keys are then those of that profile.
+    ///
+    /// Answered as [`Self::set`].
+    #[must_use]
+    pub fn use_key_profile(&self, id: DeviceId, at: u8) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Profile(at))
+    }
+
     /// Changes where the second press of a magnetic key starts, or its guard against slips ([`InputKeys::can_go_deeper`]).
     ///
     /// As [`Self::set_depth`].
@@ -392,6 +401,8 @@ pub enum KeyRequest {
     Depths(KeySet, DepthChange),
     /// One key gets a second job, or loses it.
     Job(KeyPosition, JobChange),
+    /// The profile at this place of the keyboard's list is put in use.
+    Profile(u8),
     /// The second press of one key, or its guard against slips.
     Deeper(KeyPosition, DeeperChange),
     /// One button gets a macro of ours ([`InputDevices::store_macro`]).
@@ -407,12 +418,29 @@ pub enum KeyRequest {
 }
 
 impl KeyRequest {
+    /// The one key that it changes what it does, if it is of one.
+    fn key(self) -> Option<KeyPosition> {
+        match self {
+            Self::One(position, _) | Self::Job(position, _) => Some(position),
+            Self::Depth(..)
+            | Self::Depths(..)
+            | Self::Profile(_)
+            | Self::Deeper(..)
+            | Self::Macro(_)
+            | Self::Ready(_)
+            | Self::Unready
+            | Self::PutAllBack
+            | Self::Keep => None,
+        }
+    }
+
     fn makes_copy(self) -> bool {
         match self {
             Self::One(_, KeyChange::Original)
             | Self::Depth(_, DepthChange::Original)
             | Self::Depths(_, DepthChange::Original)
-            | Self::PutAllBack => false,
+            | Self::PutAllBack
+            | Self::Profile(_) => false,
             Self::One(..)
             | Self::Depth(..)
             | Self::Depths(..)
@@ -457,10 +485,11 @@ impl KeyRequest {
             KeyRequest::PutAllBack => keys::restore(model, slot, backup, now),
             KeyRequest::Keep => keys::keep(model, backup, now),
             // Only what was read back goes on a button (`macros.rs`).
-            // A ready set is several changes (`ready.rs`).
-            KeyRequest::Macro(_) | KeyRequest::Ready(_) | KeyRequest::Unready => {
-                Err(NotChanged::NotPossible)
-            }
+            // A ready set is several changes (`ready.rs`). Another profile needs no copy (`change_keys`).
+            KeyRequest::Macro(_)
+            | KeyRequest::Ready(_)
+            | KeyRequest::Unready
+            | KeyRequest::Profile(_) => Err(NotChanged::NotPossible),
         }
     }
 }
@@ -681,7 +710,12 @@ impl InputSnapshot {
             rapid_needs_one: reading.rapid_needs_one,
             farthest_move: reading.farthest_move,
             one_move: reading.one_move,
-            more: reading.more,
+            more: MoreKeys {
+                // What the copy on disk says.
+                no_keys_in_copy: backup.is_some_and(|b| b.has_no_keys_of(reading)),
+                unfinished: backup.and_then(KeyBackup::unfinished),
+                ..reading.more
+            },
             media_not_tried: reading.media_not_tried,
             other_keys: other_keys(reading, backup),
             functions: reading.functions.clone(),
@@ -914,6 +948,15 @@ impl InputKeys {
 
     /// Whether `requested` can be asked for, by what is known.
     pub(super) fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
+        if let KeyRequest::Profile(at) = requested {
+            return match self.more.profiles {
+                Some(profiles) if at < profiles.count => Ok(()),
+                Some(_) => Err(refused("the keyboard has no such profile")),
+                None => Err(refused(
+                    "the profile of this keyboard is not changed from here",
+                )),
+            };
+        }
         if let KeyRequest::One(..) | KeyRequest::Macro(_) = requested
             && let Some(why) = self.fixed
         {
@@ -938,7 +981,8 @@ impl InputKeys {
                 | KeyRequest::Ready(_)
                 | KeyRequest::Unready
                 | KeyRequest::PutAllBack
-                | KeyRequest::Keep => false,
+                | KeyRequest::Keep
+                | KeyRequest::Profile(_) => false,
             };
             if let Some(why) = self.rapid_refused(asked, on) {
                 return Err(refused(why));
@@ -950,7 +994,8 @@ impl InputKeys {
         match requested {
             KeyRequest::Ready(set) => self.ready_plan(set).map(|_| ()),
             // What is saved is on the disk.
-            KeyRequest::PutAllBack | KeyRequest::Unready => Ok(()),
+            // Another profile is said no to above.
+            KeyRequest::PutAllBack | KeyRequest::Unready | KeyRequest::Profile(_) => Ok(()),
             KeyRequest::Keep => match &self.to_keep {
                 None => Err(refused(CANNOT_KEEP)),
                 Some(keys) if keys.is_empty() => Err(refused(IS_KEPT)),
@@ -1122,7 +1167,10 @@ impl InputKeys {
         let has = self.job_of_free(position)?;
         let JobChange::Use(job) = change else {
             return match has {
+                // Half of a job of ours, which a change that was cut off left, is taken off.
+                Some(KeyJob::Other) if self.more.half.contains(&Some(position)) => Ok(()),
                 Some(KeyJob::Other) => Err(refused(BY_PRESS)),
+                Some(KeyJob::None) => Err(refused("this key has no second job")),
                 Some(_) => Ok(()),
                 None => Err(refused(NO_JOBS)),
             };
@@ -1164,7 +1212,11 @@ impl InputKeys {
             self.letters_fit(job, position, same)?;
         }
         if let KeyJob::TapHold { within, .. } = job
-            && !(KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10))
+            && !(if self.jobs.own_tap_time {
+                within == 0
+            } else {
+                KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10)
+            })
         {
             return Err(ApiError::InvalidValue { what: "time" });
         }
@@ -1786,8 +1838,14 @@ impl Desk<'_> {
     ) -> Result<(), ApiError> {
         let reading = self.read_keys(known, slot, Some(backups), None)?;
         let profile = reading.map.profile;
-        if backups.load(id, profile).map_err(not_kept)?.is_some() {
-            return Err(refused(HAS_COPY));
+        let mut renewed = false;
+        if let Some(kept) = backups.load(id, profile).map_err(not_kept)? {
+            // One that no key can be changed against is the only one that makes way for a new one.
+            if !matches!(choice, KeyCopyChoice::New) || !kept.backup.has_no_keys_of(&reading) {
+                return Err(refused(HAS_COPY));
+            }
+            backups.set_aside(id, profile).map_err(not_kept)?;
+            renewed = true;
         }
         match choice {
             KeyCopyChoice::New => {
@@ -1803,9 +1861,10 @@ impl Desk<'_> {
             }
         }
         // Recompute the original override state for the chosen copy immediately.
-        if known
-            .keys(slot)
-            .is_some_and(|keys| keys.uses_profile_defaults())
+        if renewed
+            || known
+                .keys(slot)
+                .is_some_and(|keys| keys.uses_profile_defaults())
         {
             self.keys_are(known, slot, &reading, Some(backups), false);
         }
@@ -1832,6 +1891,10 @@ impl Desk<'_> {
         // profile and scope from before that read, even if the user switched it.
         let keys = known.keys(slot).ok_or(ApiError::DeviceUnknown)?;
         keys.possible(requested)?;
+        if let KeyRequest::Profile(at) = requested {
+            let dialog = keys::use_profile(known.interface.model, at).map_err(not_changed)?;
+            return self.run_keys(known, slot, (requested, dialog), backups, note);
+        }
         let profile = keys.map.value().map(|map| map.profile);
         let separate = keys.uses_profile_defaults();
         let selected = matches!(requested, KeyRequest::Depths(set, _)
@@ -1844,6 +1907,12 @@ impl Desk<'_> {
         let shown = wooting::shown(known, slot, requested)?;
         let mut kept = self.backup(known, slot, id, backups, requested.makes_copy())?;
         let was_cut_off = kept.backup.is_cut_off();
+        let was_open = kept.backup.unfinished();
+        // Noted on the disk before anything goes out, so that it is known after a start, too.
+        let key = requested.key();
+        if was_open.is_none() {
+            kept.backup.set_unfinished(key);
+        }
         let (model, now) = (known.interface.model, self.clock.now());
         if model.family == Family::Via {
             let depth = matches!(requested, KeyRequest::Depth(..) | KeyRequest::Depths(..));
@@ -1880,6 +1949,12 @@ impl Desk<'_> {
         if note.sent == Some(0) && !was_cut_off {
             round_ended(id, kept.backup.profile(), backups, true);
         }
+        // Over: confirmed for the key that was open, or nothing of this change went out.
+        let put_right = end == Ok(WriteOutcome::Confirmed)
+            && (requested == KeyRequest::PutAllBack || key == was_open.or(key));
+        if put_right || (note.sent == Some(0) && was_open.is_none()) {
+            self.unfinished_is_over(known, slot, id, kept.backup.profile(), backups);
+        }
         if requested == KeyRequest::PutAllBack
             && let Some(snapshot) = known.snapshots.get_mut(&slot)
         {
@@ -1887,6 +1962,30 @@ impl Desk<'_> {
             snapshot.macros_are_old(self.clock.now());
         }
         end
+    }
+
+    /// Notes that no key of this profile is left open.
+    fn unfinished_is_over(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        id: DeviceId,
+        profile: u8,
+        backups: &Backups,
+    ) {
+        if let Ok(Some(mut kept)) = backups.load(id, profile)
+            && kept.backup.unfinished().is_some()
+        {
+            kept.backup.set_unfinished(None);
+            if let Err(failure) = backups.update(id, &kept) {
+                let _ = not_kept(failure);
+                return;
+            }
+        }
+        if let Some(keys) = known.keys(slot) {
+            keys.more.unfinished = None;
+        }
+        self.shared.publish(known);
     }
 
     /// Has the conversation of a change, and takes in how it ended.
@@ -1921,6 +2020,8 @@ impl Desk<'_> {
         | KeyOutcome::Differs(reading, _) = &heard.outcome
             && !(known.interface.model.family == Family::Wooting
                 && matches!(heard.outcome, KeyOutcome::Differs(..)))
+            // Another profile put in use finishes nothing of a change of it that was cut off.
+            && !matches!(requested, KeyRequest::Profile(_))
             && let Some(id) = known.snapshots.get(&slot).map(|s| s.peripheral.id)
         {
             let profile_done = matches!(
@@ -1963,7 +2064,9 @@ impl Desk<'_> {
         match &heard.outcome {
             // `Read`: it did already what was asked, and nothing had to be written.
             KeyOutcome::Read(reading) | KeyOutcome::Confirmed(reading) => {
-                self.keys_are(known, slot, reading, Some(backups), true);
+                // Of another profile nothing was changed here, so nothing in its copy is confirmed.
+                let ours = !matches!(requested, KeyRequest::Profile(_));
+                self.keys_are(known, slot, reading, Some(backups), ours);
                 ended(known, None);
                 Ok(WriteOutcome::Confirmed)
             }

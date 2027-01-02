@@ -47,7 +47,8 @@ fn end_of(request: KeyRequest) -> LineAt {
         | KeyRequest::Keep
         | KeyRequest::Ready(_)
         | KeyRequest::Unready
-        | KeyRequest::PutAllBack => LineAt::Key,
+        | KeyRequest::PutAllBack
+        | KeyRequest::Profile(_) => LineAt::Key,
     }
 }
 

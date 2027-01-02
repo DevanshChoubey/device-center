@@ -24,6 +24,8 @@ struct State {
     /// How often colours were written, and the copies on the disk at the first time.
     writes: usize,
     stubborn: bool,
+    /// The zone of every light, and the two lists of five effects; `None` for a keyboard without zones.
+    zones: Option<(Vec<u8>, Vec<[u8; 8]>)>,
     unplugged: bool,
     /// Where the copy has to be before anything is written.
     copy: std::path::PathBuf,
@@ -39,6 +41,30 @@ impl Keyboard {
 }
 
 impl State {
+    fn zones_of(&mut self, command: u8, sent: &[u8], answer: &mut [u8]) {
+        let (zones, lists) = self.zones.as_mut().unwrap();
+        let data = &sent[3..];
+        let (from, count) = (usize::from(data[0]), usize::from(data[1]));
+        match command {
+            12 => answer[4..4 + count].copy_from_slice(&zones[from..from + count]),
+            13 => {
+                assert!(self.copy.exists(), "the old zones are not on the disk");
+                zones[from..from + count].copy_from_slice(&data[2..2 + count]);
+            }
+            14 => {
+                for n in 0..usize::from(data[2]) {
+                    answer[4 + n * 8..][..8].copy_from_slice(&lists[from * 5 + count + n]);
+                }
+            }
+            _ => {
+                assert!(self.copy.exists(), "the old effects are not on the disk");
+                for n in 0..usize::from(data[2]) {
+                    lists[from * 5 + count + n] = data[3 + n * 8..][..8].try_into().unwrap();
+                }
+            }
+        }
+    }
+
     /// The first 84 places have a light each.
     fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
         let mut answer = sent.to_vec();
@@ -55,6 +81,9 @@ impl State {
                 answer[3] = 0;
                 match command {
                     1 => answer[4..6].copy_from_slice(&[1, 0]),
+                    11 if self.zones.is_none() => answer[3] = 1,
+                    11 => answer[4..6].copy_from_slice(&[2, 5]),
+                    12..=15 => self.zones_of(command, sent, &mut answer),
                     2 => self.flash = self.ram.clone(),
                     5 => answer[4] = 84,
                     6 => {
@@ -136,6 +165,7 @@ fn rig() -> Rig {
         effect: 5,
         writes: 0,
         stubborn: false,
+        zones: None,
         unplugged: false,
         copy: dir.path().join("key-colours.json"),
     })));
@@ -166,7 +196,7 @@ fn keys_are_painted_after_a_copy_and_get_their_colours_back() {
     rig.service.read_key_colours(rig.id).wait().unwrap();
     let before = rig.colours();
     assert!(before.originals.is_empty() && before.changed().is_empty());
-    assert!(!before.shown && !before.other_effect);
+    assert!(before.shown == Some(false) && !before.other_effect);
     let old = rig.keyboard.with(|k| k.ram.clone());
 
     let painted = rig.service.paint_keys(rig.id, vec![(W, RED), (A, RED)]);
@@ -192,10 +222,10 @@ fn showing_them_keeps_the_old_effect() {
     let show = rig.service.show_key_colours(rig.id);
     assert_eq!(show.wait(), Ok(Painted::Confirmed));
     let now = rig.colours();
-    assert!(now.shown && now.other_effect && now.changed().is_empty());
+    assert!(now.shown == Some(true) && now.other_effect && now.changed().is_empty());
     let back = rig.service.put_effect_back(rig.id);
     assert_eq!(back.wait(), Ok(Painted::Confirmed));
-    assert!(!rig.colours().shown && !rig.colours().other_effect);
+    assert!(rig.colours().shown == Some(false) && !rig.colours().other_effect);
     assert_eq!(rig.keyboard.with(|k| (k.effect, k.writes)), (5, 0));
 }
 
@@ -227,4 +257,20 @@ fn without_a_copy_there_is_nothing_to_put_back_and_unplugged_it_says_nothing() {
             .is_err()
     );
     assert_eq!(rig.keyboard.with(|k| k.writes), 0);
+}
+
+/// Changing the zones waits for the owner's yes: they are read, and nothing of them is set.
+#[test]
+fn the_zones_are_read_and_a_change_of_them_is_refused() {
+    let rig = rig();
+    let had = (vec![0_u8; 84], vec![[0_u8; 8]; 10]);
+    rig.keyboard.with(|k| k.zones = Some(had.clone()));
+    rig.service.read_key_colours(rig.id).wait().unwrap();
+    assert!(rig.colours().zones.keys.contains(&(W, 0)));
+    let refused = rig.service.put_keys_in_zone(rig.id, vec![W], 1).wait();
+    assert!(
+        matches!(refused, Err(ApiError::Refused { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(rig.keyboard.with(|k| k.zones.clone()), Some(had));
 }

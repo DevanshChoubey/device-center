@@ -626,7 +626,11 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
         }
         KeyJob::TapHold { tap, within } => {
             let tap = key_action_word(KeyAction::Key(tap));
-            format!("{tap} when it is let go within {within} ms")
+            if within == 0 {
+                format!("{tap} when it is only tapped")
+            } else {
+                format!("{tap} when it is let go within {within} ms")
+            }
         }
         KeyJob::Stays { repeats: false } => "stays on until the next press".to_owned(),
         KeyJob::Stays { repeats: true } => {
@@ -676,6 +680,7 @@ fn job_lines(jobs: KeyJobs) -> Vec<String> {
         by_letter,
         by_depth,
         tap_hold,
+        own_tap_time: _,
         stays,
         lets_go: _,
         repeats,

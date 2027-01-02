@@ -9,7 +9,8 @@ const LAY = (() => {
   const tapOf = t => t.endsWith(" when held") ? t.slice(0, t.indexOf(", ")) : t;
   /* What the drawing says on a key. */
   const short = t => { const m = /^Layer (\d) (.*)$/.exec(t); if (m) return m[2] === "while held" ? `L${m[1]}` : `L${m[1]} on`;
-    if (t === BELOW) return "▽"; if (!t.endsWith(" when held")) return null; const h = t.slice(t.indexOf(", ") + 2, -10); return `${tapOf(t)} ${CUT[h] || "L" + h.slice(-1)}`; };
+    if (t === BELOW) return "▽";
+    const next = /^(.+) for the next key$/.exec(t); if (next) return next[1].startsWith("Layer ") ? `L${next[1].slice(-1)} next` : `${next[1]} next`; if (!t.endsWith(" when held")) return null; const h = t.slice(t.indexOf(", ") + 2, -10); return `${tapOf(t)} ${CUT[h] || "L" + h.slice(-1)}`; };
   /* A key that led to another layer before the first change can be changed, and the page says what that costs. A key that leads to a layer from layer 1 stays "same as below" above it. */
   const part = (d, k, map) => { const l = at(), does = map[k.id];
     if (l > 1) { const leads = does && /Layer (\d)/.exec(does); return { full: k.full.replace(/: .*/, ""), orig: BELOW, why: leads ? `on layer 1 this key leads to layer ${leads[1]}. It must be the same as there, so that there is always a way back` : null }; }
@@ -24,7 +25,9 @@ const LAY = (() => {
       + (up.length ? (t.length ? `<div class="status-line err" role="status">${busy(t)}</div>` : "")
         + fr("Another layer while it is held", "Meanwhile the other keys do what they have on that layer. Let go, and all is as before.", "") + chips("Another layer while it is held", up.map(n => [held(n), `Layer ${n}`]), now, want, set, off, t) : "")
       + (l > 1 ? fr("A layer on and off", "Only a key of layer 1 can do this: from there the same key always brings you back.", "")
-        : fr("A layer on and off", "One press turns the layer on, the next one off again. The key is the same on every layer, so there is always a way back. A keyboard that was unplugged or switched off starts with the layer off, too.", "") + chips("A layer on and off", up.map(n => [flip(n), `Layer ${n}`]), now, want, set, no));
+        : fr("A layer on and off", "One press turns the layer on, the next one off again. The key is the same on every layer, so there is always a way back. A keyboard that was unplugged or switched off starts with the layer off, too.", "") + chips("A layer on and off", up.map(n => [flip(n), `Layer ${n}`]), now, want, set, no))
+      + (up.length ? fr("Another layer for the next key", "Press and let go: the next key does what it has on that layer. After it all is as before.", "") + chips("Another layer for the next key", up.map(n => [`Layer ${n} for the next key`, `Layer ${n}`]), now, want, set, off) : "")
+      + fr("A modifier for the next key", "Press and let go: it counts for the next key that you press, and then it is off again.", "") + chips("A modifier for the next key", MODS.map(m => [`${m} for the next key`, m]), now, want, set, off);
     const tap = tapOf(now), plain = !/^(Layer|Same|Does|Makes|Mute|Volume|Play|Next|Previous|Stop)|^(Left|Right) (Ctrl|Shift|Alt|Win)$/.test(tap);
     if (!plain) return fr("Choose a key for tapping first", "Under Special keys, Letters, digits or F keys. Then it can be something else while it is held.", "");
     return fr("Tapped", `It goes on typing ${tap}. To type something else, choose that key first and come back here.`, `<span class="row-value">${tap}</span>`)

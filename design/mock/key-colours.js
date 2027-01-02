@@ -23,8 +23,17 @@ const KCO = (() => {
     return `${banner(d)}<div class="group-title">Colour of each key</div><div class="group">${MAG.which(ui)}<div class="in-draw">${draw}</div><div class="in-legend">${n ? `<i></i>${n} changed` : "Nothing is changed here"}<span>Choose a key in the drawing.</span></div></div>
       ${fgrp(title, [fr(!sel.length ? "Choose keys in the drawing first" : one ? `${draft && toSend.length ? "Chosen" : "Has now"}: ${nameOf(one).toLowerCase()}` : "These keys have different colours", !sel.length ? "" : one && first.length === 1 && was(sel[0]) === ORIG && one === ORIG ? "Not changed here." : `${sel.length === 1 ? "The original is" : "Their originals are"} ${nameOf(ORIG).toLowerCase()}.`, `<button class="btn small in-back" ${off || sel.every(i => now(i) === ORIG) ? "disabled" : ""} data-fx="${put(ORIG)}">${ICO.back}Put the original${sel.length > 1 ? "s" : ""} back</button>`),
         `<div class="in-colours" role="group" aria-label="Colour">${Object.entries(NAMES).map(([h, l]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${l}" title="${l}" aria-pressed="${one === h}" ${off ? "disabled" : ""} data-fx="${put(h)}"></button>`).join("")}<button class="btn small" ${off ? "disabled" : ""}>Other colour…</button></div>`])}
-      ${foot}${fgrp("On the keyboard", [show])}
+      ${foot}${fv("kc.light", "") ? fgrp("Brightness", [fr("Now 50%", "", `<button class="btn small" ${off ? "disabled" : ""}>Put it back</button>`) + `<div class="in-older">One click saves all the lights of this profile. Colours or brightness that another program set without saving are saved too, or replaced.${fv("kc.tachyon", "") ? " Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused." : ""}</div><div class="f-pick" style="padding-top:0"><span class="chips" role="group" aria-label="Brightness">${["25%", "50%", "75%", "100%"].map(l => `<button class="chip" aria-pressed="${l === "50%"}">${l}</button>`).join("")}</span></div>`]) + `<p class="footnote">These colours are seen while the effect is the one for single colours, which is chosen in the maker's app. Saving stores all the lights of the profile, so colours or brightness that another program chose and did not save are kept too, or replaced.</p>` : fgrp("On the keyboard", [show])}
+      ${fv("kc.zones", "") ? zones(n, off) : ""}
       <p class="footnote">${old ? `Values from 14:29. ${offNote(d)}` : "The keyboard keeps this itself, also on another computer. How bright the keys are is the brightness on the page before. Its memory takes only so many saves, so choose all colours first. As far as we know, nobody has tried to change the colours of single keys on this model yet. A change counts only when the keyboard confirms it."}</p>`; };
+  /* "Zones" (2027-01-01, keyboards that have them): the keys of each zone, its effect and colour, and whether the keyboard shows them. A change is stored at once. */
+  const EFFECTS = ["One colour", "Breathing", "All colours", "Colours that move", "Heat of typing", "Lights a pressed key", "Splash from a key"];
+  const zoneRows = (n, title, sub, on, colour) => fr(title, sub, "") + `<div class="f-pick" style="padding-top:0"><span class="chips" role="group" aria-label="${title}">${EFFECTS.map(e => `<button class="chip" aria-pressed="${e === on}">${e}</button>`).join("")}</span></div><div class="in-colours" role="group" aria-label="Colour of zone ${n}">${Object.entries(NAMES).map(([h, l]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${l}" aria-pressed="${h === colour}"></button>`).join("")}<button class="btn small">Other colour…</button></div>`;
+  const zones = (n, off) => fgrp("Zones", [fr("Put the chosen keys in", "", `<button class="btn small" ${off ? "disabled" : ""}>Zone 1</button> <button class="btn small" ${off ? "disabled" : ""}>Zone 2</button>`)
+    + zoneRows(1, "Zone 1: All colours", "80 keys in it. Another effect takes turns with it, set in the maker's app; choosing one here takes that out.", "All colours", "0a84ff")
+    + zoneRows(2, "Zone 2: One colour", "4 keys in it.", "One colour", "34c759")
+    + fr("The keyboard shows something else", "", `<button class="btn small">Put the zones back</button> <button class="btn small">Show them</button>`)])
+    + `<p class="footnote">The keyboard keeps this itself. A change is stored at once, and what the keyboard had before the first one here is kept on this computer. As far as we know, nobody has tried to change the zones of this model with another program than the maker's.</p>`;
   const scenes = (sc, dev) => { const WASD = "w,a,s,d", red = "w=ff3b30_a=ff3b30_s=ff3b30_d=ff3b30", s = f => sc(dev, f, { sub: "in-colours" });
     return { "Mice and keyboards: the colour of each key": {
       "in-colours": ["One key, nothing changed", s({})],
@@ -34,6 +43,8 @@ const KCO = (() => {
       "in-colours-set": ["Confirmed, and another effect is on", s({ "in.sel": WASD, "kc.has": red, "kc.shown": "no" })],
       "in-colours-shown": ["Shown here: the old effect can be put back", s({ "in.sel": WASD, "kc.has": red, "kc.shown": "here" })],
       "in-colours-mixed": ["All keys: they have different colours", s({ "in.sel": "all", "kc.has": red })],
-      "in-colours-unplugged": ["Unplugged", s({ "in.sel": WASD, "kc.has": red, "in.state": "unplugged" })] } }; };
+      "in-colours-unplugged": ["Unplugged", s({ "in.sel": WASD, "kc.has": red, "in.state": "unplugged" })],
+      "in-colours-zones": ["A keyboard with zones", s({ "kc.zones": "yes" })],
+      "in-colours-brightness": ["A Wooting: brightness here, and no effect to tell", s({ "kc.light": "yes" })] } }; };
   return { page, scenes };
 })();

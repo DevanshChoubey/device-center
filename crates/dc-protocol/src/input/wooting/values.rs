@@ -31,6 +31,7 @@ const DKS: u32 = 1;
 const TOGGLE: u32 = 3;
 const RAPPY_SNAPPY: u32 = 4;
 const SOCD: u32 = 5;
+const MOD_TAP: u32 = 2;
 /// Which key of a pair counts: "Neither", "Primary Priority", "Secondary Priority", "Last Input Priority". 0 is "Both". The primary key is the
 /// one that has the job, the secondary one is named in it.
 ///
@@ -146,6 +147,8 @@ pub(super) enum Kind {
     OneOf(Counts),
     /// A press stays; with the code of the key that is then held.
     Stays(u8),
+    /// A tap types one code, holding another. The keyboard's own time says which it was.
+    ModTap { tap: u8, hold: u8 },
     /// Up to four things by how deep it is.
     ByDepth(Dks),
     /// Something that is only shown.
@@ -167,6 +170,17 @@ impl Kind {
             (RAPPY_SNAPPY, 0) => Self::OneOf(Counts::Deeper),
             (DKS, _) => Dks::of(all).map_or(Self::Other, Self::ByDepth),
             (TOGGLE, _) => u8::try_from(value(1)).map_or(Self::Other, Self::Stays),
+            // A third and a fourth number, a time and another way, have no known unit: such a job is only shown.
+            (MOD_TAP, _) if all.iter().all(|f| f.number <= 2) => {
+                let code = |n| {
+                    u8::try_from(value(n))
+                        .ok()
+                        .filter(|c| *c != NOTHING && *c != 0)
+                };
+                code(1)
+                    .zip(code(2))
+                    .map_or(Self::Other, |(tap, hold)| Self::ModTap { tap, hold })
+            }
             _ => Self::Other,
         }
     }
@@ -178,6 +192,9 @@ impl Kind {
             KeyJob::OneOf { counts, .. } => Some(Self::OneOf(counts)),
             KeyJob::Stays { repeats: false } => Some(Self::Stays(code)),
             KeyJob::ByDepth(job) => Dks::wanted(&job).map(Self::ByDepth),
+            KeyJob::TapHold { tap, within: 0 } => {
+                code_of(tap).map(|tap| Self::ModTap { tap, hold: code })
+            }
             KeyJob::Stays { repeats: true }
             | KeyJob::None
             | KeyJob::TapHold { .. }
@@ -206,6 +223,10 @@ impl Kind {
             }
             Self::Stays(code) => Some(Field::bytes(TOGGLE, message(&[Field::number(1, code)]))),
             Self::ByDepth(dks) => Some(Field::bytes(DKS, dks.message())),
+            Self::ModTap { tap, hold } => {
+                let all = [Field::number(1, tap), Field::number(2, hold)];
+                Some(Field::bytes(MOD_TAP, message(&all)))
+            }
             Self::Other => None,
         }
     }
@@ -214,7 +235,11 @@ impl Kind {
     pub(super) fn turned(self) -> Self {
         match self {
             Self::OneOf(counts) => Self::OneOf(counts.turned()),
-            Self::LastWins | Self::Stays(_) | Self::ByDepth(_) | Self::Other => self,
+            Self::LastWins
+            | Self::Stays(_)
+            | Self::ModTap { .. }
+            | Self::ByDepth(_)
+            | Self::Other => self,
         }
     }
 }
@@ -463,6 +488,25 @@ impl Values {
         }
     }
 
+    /// What a tap types of the key at `place` and what holding it types, when that is its only job.
+    pub(super) fn mod_tap(&self, place: u8) -> Option<(u8, u8)> {
+        let jobs = self.jobs()?;
+        let mut mine = jobs
+            .iter()
+            .filter(|j| j.key == place || j.other == Some(place));
+        match (mine.next()?, mine.next()) {
+            (
+                Job {
+                    kind: Kind::ModTap { tap, hold },
+                    first_layer: true,
+                    ..
+                },
+                None,
+            ) => Some((*tap, *hold)),
+            _ => None,
+        }
+    }
+
     /// Whether both say the same about every key. The keyboard writes some lists in another form than it was sent them.
     pub(super) fn differing(&self, now: &Self) -> Vec<u8> {
         let (asked, is) = (self.raw_depths(), now.raw_depths());
@@ -472,6 +516,7 @@ impl Values {
                 && at(&asked) == at(&is)
                 && self.rapid_of(*place) == now.rapid_of(*place)
                 && self.deep(*place) == now.deep(*place)
+                && self.mod_tap(*place) == now.mod_tap(*place)
         };
         places().filter(|p| !same(p)).collect()
     }
@@ -493,6 +538,8 @@ impl Job {
             (Kind::LastWins, Some(with)) => (keymap::jobs::LAST_WINS, with, 0),
             (Kind::OneOf(counts), Some(with)) => (keymap::jobs::one_of(counts), with, 0),
             (Kind::Stays(code), _) => (keymap::jobs::STAYS, nobody, code),
+            // What a tap types is in [`Values::mod_tap`].
+            (Kind::ModTap { tap, .. }, _) => (keymap::jobs::TAP_HOLD, nobody, tap),
             // What it does then is in [`Values::deep`].
             (Kind::LastWins | Kind::OneOf(_), None) | (Kind::ByDepth(_) | Kind::Other, _) => {
                 (keymap::jobs::BY_DEPTH, nobody, 0)
@@ -591,6 +638,16 @@ fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8], dks: bool) -> Opti
     if let Some(job) = deep.and_then(Dks::job) {
         return Some(KeyJob::ByDepth(job));
     }
+    if let Some((tap, hold)) = values.mod_tap(depth.position) {
+        // One that holds another key than its own stays as it is.
+        let own = codes.get(usize::from(depth.position)).copied();
+        if own == Some(hold)
+            && let KeyAction::Key(tap) = action(tap)
+        {
+            return Some(KeyJob::TapHold { tap, within: 0 });
+        }
+        return Some(KeyJob::Other);
+    }
     let job = keymap::jobs::any(depth)?;
     let own = codes.get(usize::from(depth.position)).copied();
     let holds = depth.job.map(|j| j.tap[0]);
@@ -674,6 +731,8 @@ pub(super) fn reading(
             stays: writable,
             // "Holding keeps the normal key behaviour": Wootility by `crates/wooting-gtk/src/pages/advanced.rs` L35-L40 there.
             lets_go: true,
+            tap_hold: writable,
+            own_tap_time: writable,
             // Wootility showed the pair that the source read; nobody says how it worked.
             not_tried: true,
             by_depth: (writable && dks).then_some(super::deep::CAN),

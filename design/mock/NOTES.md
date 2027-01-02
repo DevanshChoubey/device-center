@@ -2272,6 +2272,7 @@ Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "las
 - **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
 - **What a key does when the other one is let go** is said only where the source shows it: for Keychron and Lemokey, not for Wooting. There "The deeper one" has the line "What happens when both are all the way down is not known." instead.
 - **A key that stays on** lets go after a longer press on Wooting, as on the first keyboards with this page, and keeps on Keychron.
+- **Tap and hold on Wooting** (2027-01-01) has no row "Counts as held after": the keyboard has its own time and no source says its unit. The words below the key say "How long a tap can be is the keyboard's own, and is set in the maker's app."
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2339,6 +2340,10 @@ that the request went out. Unsupported files say “Save it as a PNG first.” U
 "Presses again after" and "Lets go after" are one slider, "Reacts again after" (**approved 2026-12-28 by the coordinator, under the owner's delegation**), with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
 than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
 
+## MCHOSE magnetic keyboards: the page "Keys" (2027-01-01, no new screen)
+
+The keyboards that had only "Depth" get the page "Keys" as for the other magnetic keyboards: a key, mouse buttons and wheel, media, nothing, and "Original". Fn, keys with a second job and places without a key say why they cannot be changed. The app says that nobody is known to have tried it on the model, except Ace 68 Air III and Ace 68 II. The page "Second jobs" is the one the other magnetic keyboards have: one of two (with "Last key wins"), tap and hold with a time, and a key that stays on.
+
 ## Magnetic keys of Wooting (no page of its own)
 
 The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:
@@ -2350,6 +2355,10 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## One-shot keys (VIA and Vial from version 11, 2027-01-01, two more rows on "Layers")
+
+"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next". Picture: `design/mock/review/034-one-shot-keys.png`. Approved 2027-01-01 by the coordinator, under the owner's delegation.
 
 ## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
 
@@ -2483,6 +2492,42 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
 
+## Zones of Keychron and Lemokey keyboards (2027-01-01, the page of the colour of each key)
+
+**Not built into the app for now: changing the zones waits for the owner's yes.** A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.
+
+## Wooting: colours and brightness (2027-01-01, the page of the colour of each key)
+
+No row "On the keyboard" (the keyboard's effect does not say whether the colours are seen); a group "Brightness" with 25, 50, 75 and 100 percent and "Put it back"; the words before saving say that saving also keeps what was chosen elsewhere. Scene `in-colours-brightness`; picture: `crates/dc-app/tests/snapshots/input_colours_brightness_dark.png`.
+
+## Lights of an Aerox 3 Wireless (2027-01-01, the "Send" page, three more rows under "Lighting")
+
+"Upper light", "Middle light" and "Lower light", each with ten colours by name and "Send". As everything on that page, no colour is shown as the one the mouse has.
+
+## 034: which profile of a keyboard is in use
+
+Scene `in-keys-profile` (`inputs.js`, `profilePick`), picture `review/034-keyboard-profile.png`. On the keys page of a keyboard that goes through several profiles of its own and where another one can be put in use (MCHOSE magnetic), a group "Profile" above the keys: a line of what it means, and the profiles as one strip. A click on another one asks the keyboard; the page then shows that profile's keys once it confirms. Keyboards without this show no such group.
+
+Approved 2027-01-01 by the coordinator, under the owner's delegation: the profile group above (`034-keyboard-profile`), the zones (`034-zones`, scene `in-colours-zones`), the brightness of the key colours (`in-colours-brightness`) and the three light rows of the Aerox 3 Wireless in `try-it.js`.
+
+## 034: half of a second job
+
+Scene `in-more-half` (`magnetic.js`). A change that was cut off can leave a key with half of a second job (MCHOSE). The page of the jobs then shows, in place of the kinds, what happened and "Take it off", which gives the key back what it had. "Put every original back" undoes it as well.
+
+## 034: a Wooting that did not take a colour
+
+The line about saving of the key colours (`in-colours`) says on a keyboard that stores before it can be asked (Wooting): "{keyboard} did not take the colour of {keys}. It had already stored the change, so what it did take is kept. Putting the originals back undoes it." Without keys to name: "did not confirm the change, and can have stored it or a part of it. The page shows what it says now." Keychron keeps "and none was stored", which is true there.
+
+## 034: a brightness of a Wooting saves the profile at a click
+
+In `in-colours-brightness` the Brightness group has a line above its chips: "One click saves all the lights of this profile. Colours or brightness that another program set without saving are saved too, or replaced." `dcx` says the same before a colour or brightness change. While Tachyon mode is on, the line also says "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused." (state `kc.tachyon`).
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: `in-more-half`, the lines of a Wooting that did not take a colour, "Which light belongs to which key was seen on a 60HE+ only", and the brightness line in its words above.
+
+Scene `in-more-half-new`: where the saved copy has the same half (made elsewhere, or before the copy), the second sentence reads "The saved copy is damaged in the same way, so what this key did before is not known. Taking it off gives the key the job it had when new."
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: the line of `in-more-half-new`, in the words above.
+
 ## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
 
 Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
@@ -2545,3 +2590,9 @@ while it is on, stay on this computer and are never stored; the page says so. St
 the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
 following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
+
+## 034: last points on MCHOSE keys (2027-01-02, not yet approved)
+
+- `in-more-half-mac`: on the keys for a Mac the second sentence ends "Give it a key on the keys page." and there is no "Take it off".
+- Keys page, in the line about the last change: "A change of {key} was not confirmed, so it may be wrong now. "Original" on the keys page puts it back."
+- Keys page, above the keys, where the saved copy does not say which keys it is of: a row "Make a new copy" with "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes what the keys do now as their original. The old file is kept." `dcx input keys <device> use-copy new` does the same.

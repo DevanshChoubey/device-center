@@ -4,10 +4,12 @@
 //! maker's app.
 
 use dc_core::input_keys::{
-    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer, KeyStroke,
-    OtherAction, PressDepth, RapidMove,
+    DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer,
+    KeyStroke, MediaKey, MoreKeys, MouseButton, OtherAction, PairWays, PressDepth, RapidMove,
 };
 
+use super::frame::PROFILES;
+use super::jobs;
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
 use crate::input::rongyuan::keymap;
 
@@ -16,12 +18,15 @@ pub(super) const TABLE: usize = 1024;
 const EACH: usize = 8;
 /// What the keys do: three bytes each.
 pub(super) const MAP: usize = 384;
+/// The 32 slots of tap and hold and of the pairs, six bytes each, and the bytes of one profile.
+pub(super) const MODTAP: usize = 256;
+/// The 32 slots of the keys that stay on, three bytes each, and the bytes of one profile.
+pub(super) const TOGGLE: usize = 128;
 /// Every model has at least 68 keys.
 const LEAST: usize = 60;
 
 const FN: &str = "the Fn key always stays the Fn key";
 const NOT_THIS: &str = "this key is for the keyboard itself, and is not changed from here";
-const ONLY_REACT: &str = "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does";
 
 /// The keys along the rows of a small keyboard, by the numbers that they type.
 const ROWS: &[u8] = &[
@@ -187,10 +192,22 @@ pub(super) fn is_sound(from: usize, data: &[u8]) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::input) struct Values {
     pub(super) profile: u8,
+    /// The layer the keymap is of, counted through all profiles. `None` in a copy that does not say it: its keymap could be that of the
+    /// other layer of the profile, so nothing is written from it.
+    pub(super) layer: Option<u8>,
     pub(super) table: Vec<u8>,
     /// What the keys do now, and what they did when it was new, which says where they are.
     pub(super) map: Vec<u8>,
     pub(super) factory: Vec<u8>,
+    /// The slots of tap and hold and of the pairs, and of the keys that stay on. Both empty in a copy of before 2027-01-01.
+    pub(super) modtap: Vec<u8>,
+    pub(super) toggle: Vec<u8>,
+    /// The keymap of a copy that did not say which layer it was of, kept as it was ("earlier, layer unknown") and never written.
+    /// Empty otherwise.
+    pub(super) earlier: Vec<u8>,
+    /// The keymap of the other layer of the profile, read before a second job is changed: the rule of a pair is the same for both
+    /// layers. Empty otherwise, and in no copy.
+    pub(super) other: Vec<u8>,
 }
 
 /// What an entry of three bytes does, in a form of our own: the first byte says what, the others are the entry.
@@ -210,6 +227,58 @@ const TYPES: u8 = 1;
 const LAYER: u8 = 2;
 const OTHER: u8 = 3;
 
+/// The kinds of an entry that M HUB has (`src/mchose/keymap.ts` of the source): key, mouse, wheel, media, system, macro, the second jobs and the
+/// keyboard's own functions.
+const KINDS: &[u8] = &[
+    0x00, 0x10, 0x20, 0x21, 0x30, 0x40, 0x70, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0xF0,
+];
+
+/// The mouse buttons of an entry `20 mask 00`.
+const BUTTONS: [(u8, MouseButton); 5] = [
+    (1, MouseButton::Left),
+    (2, MouseButton::Right),
+    (4, MouseButton::Middle),
+    (8, MouseButton::Back),
+    (16, MouseButton::Forward),
+];
+
+/// The entry for what a person asks, or `None` for what these keyboards cannot be given from here.
+pub(super) fn entry_of(change: KeyChange) -> Option<[u8; 3]> {
+    Some(match change {
+        KeyChange::Key(key) => [0x10, key.modifiers(), key.usage()],
+        KeyChange::Off => [0x10, 0, 0],
+        KeyChange::Mouse(MouseButton::WheelUp) => [0x21, 0, 1],
+        KeyChange::Mouse(MouseButton::WheelDown) => [0x21, 0, 0xFF],
+        KeyChange::Mouse(button) => {
+            let mut all = BUTTONS.iter();
+            [0x20, all.find(|(_, b)| *b == button)?.0, 0]
+        }
+        KeyChange::Media(media) => {
+            let [low, high] = media.usage().to_le_bytes();
+            [0x30, low, high]
+        }
+        KeyChange::Function(_) | KeyChange::Original => return None,
+    })
+}
+
+/// What an entry says that is no key.
+fn other(entry: [u8; 3]) -> KeyAction {
+    let found = match entry {
+        [0x20, mask, 0] => {
+            let mut all = BUTTONS.iter();
+            all.find(|(m, _)| *m == mask)
+                .map(|(_, b)| KeyAction::Mouse(*b))
+        }
+        [0x21, 0, 1] => Some(KeyAction::Mouse(MouseButton::WheelUp)),
+        [0x21, 0, 0xFF] => Some(KeyAction::Mouse(MouseButton::WheelDown)),
+        [0x30, low, high] => {
+            MediaKey::from_usage(u16::from_le_bytes([low, high])).map(KeyAction::Media)
+        }
+        _ => None,
+    };
+    found.unwrap_or(KeyAction::Other(OtherAction::Unknown))
+}
+
 /// What the bytes of a key in a copy say.
 pub(in crate::input) fn decode(block: crate::input::razer::buttons::Block) -> KeyAction {
     match block {
@@ -217,15 +286,46 @@ pub(in crate::input) fn decode(block: crate::input::razer::buttons::Block) -> Ke
         [TYPES, _, modifiers, usage, ..] => KeyStroke::new(modifiers, usage)
             .map_or(KeyAction::Other(OtherAction::Unknown), KeyAction::Key),
         [LAYER, ..] => KeyAction::Other(OtherAction::Layer),
+        [OTHER, kind, one, two, ..] => other([kind, one, two]),
         _ => KeyAction::Other(OtherAction::Unknown),
     }
 }
 
-fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
+/// Whether these bytes of a keymap, from `from` on, can be sent: every whole entry in them is of a kind that M HUB has.
+pub(super) fn is_sound_map(from: usize, data: &[u8]) -> bool {
+    let skip = from.next_multiple_of(3).saturating_sub(from);
+    let (whole, _) = data.get(skip..).unwrap_or_default().as_chunks::<3>();
+    // A piece of nothing but zeros would take every key in it away; the keyboard's own entries are never all so.
+    let filled = whole.iter().any(|e| *e != [0, 0, 0]);
+    filled && whole.iter().all(|e| KINDS.contains(&e[0]))
+}
+
+/// Whether these bytes of a table of slots of `size` bytes each, from `from` on, can be sent: every whole slot in them has entries of kinds that M HUB
+/// has.
+pub(super) fn is_sound_slots(from: usize, data: &[u8], size: usize) -> bool {
+    let skip = from.next_multiple_of(size).saturating_sub(from);
+    let whole = data.get(skip..).unwrap_or_default().chunks_exact(size);
+    // The slots end before the piece of a profile does; the rest is kept as it was read.
+    let end = 32_usize
+        .saturating_mul(size)
+        .saturating_sub(from.saturating_add(skip));
+    whole.take(end.checked_div(size).unwrap_or(0)).all(|slot| {
+        let (entries, _) = slot.as_chunks::<3>();
+        entries.iter().all(|[kind, ..]| KINDS.contains(kind))
+    })
+}
+
+pub(super) fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
     map.as_chunks::<3>().0.get(usize::from(place)).copied()
 }
 
 impl Values {
+    pub(super) fn set_entry(&mut self, place: u8, entry: [u8; 3]) -> Option<()> {
+        let (all, _) = self.map.as_chunks_mut::<3>();
+        *all.get_mut(usize::from(place))? = entry;
+        Some(())
+    }
+
     pub(super) fn record(&self, place: u8) -> Option<Record> {
         let (all, _) = self.table.as_chunks::<EACH>();
         all.get(usize::from(place)).copied().map(Record)
@@ -256,7 +356,7 @@ impl Values {
             Some(RawKey {
                 layer: 0,
                 position: place,
-                block: block(entry(&self.map, place)?),
+                block: block(self.typed(place)?),
             })
         };
         self.places().into_iter().map(one).collect()
@@ -266,9 +366,14 @@ impl Values {
     pub(super) fn raw_depths(&self) -> Option<Vec<RawDepth>> {
         let one = |place: u8| {
             let reacts = self.record(place).filter(|r| r.is_key())?.read()?;
-            // More than one action, and every kind of pair.
-            let other = matches!(entry(&self.map, place), Some([0x90..=0x95, ..]));
-            let job = if other { keymap::jobs::BY_DEPTH } else { 0 };
+            let (job, partner, hold, tap) = if self.modtap.is_empty() {
+                // A copy without the slots: a key with a second job is only known to have one.
+                let other = matches!(entry(&self.map, place), Some([0x90..=0x95, ..]));
+                let job = if other { keymap::jobs::BY_DEPTH } else { 0 };
+                (job, keymap::jobs::NOBODY, 0, [0; 4])
+            } else {
+                jobs::raw(self, place)
+            };
             Some(RawDepth {
                 position: place,
                 count: reacts.depth,
@@ -278,11 +383,7 @@ impl Values {
                 ends: None,
                 top: None,
                 deep: None,
-                job: Some(RawJob {
-                    partner: keymap::jobs::NOBODY,
-                    hold: 0,
-                    tap: [0; 4],
-                }),
+                job: Some(RawJob { partner, hold, tap }),
             })
         };
         self.places().into_iter().map(one).collect()
@@ -291,33 +392,76 @@ impl Values {
     /// Whether everything in it is known, and there are as many keys as such a keyboard has.
     pub(super) fn is_known(&self) -> bool {
         (self.table.len(), self.map.len(), self.factory.len()) == (TABLE, MAP, MAP)
+            && [(0, 0), (MODTAP, TOGGLE)].contains(&(self.modtap.len(), self.toggle.len()))
             && self.places().len() >= LEAST
             && self.raw_keys().is_some()
             && self.raw_depths().is_some()
     }
 
+    /// The first two keys with half of a second job.
+    fn half(&self) -> [Option<dc_core::input_keys::KeyPosition>; 2] {
+        let mut half = self.places().into_iter().filter(|p| self.is_half(*p));
+        [half.next(), half.next()].map(|p| p.map(dc_core::input_keys::KeyPosition::from))
+    }
+
+    /// The number a copy of this has: the profile, and 4 more for its keys for a Mac, which are kept apart.
+    pub(super) fn number(&self) -> u8 {
+        let mac = self.layer.is_some_and(|layer| layer % 4 == 2);
+        self.profile.saturating_add(if mac { PROFILES } else { 0 })
+    }
+
     pub(super) fn to_store(&self) -> Vec<u8> {
-        [&[self.profile][..], &self.table, &self.map, &self.factory].concat()
+        [
+            &[self.profile][..],
+            &self.table,
+            &self.map,
+            &self.factory,
+            &self.modtap,
+            &self.toggle,
+            self.layer.as_slice(),
+            &self.earlier,
+        ]
+        .concat()
     }
 
     pub(super) fn stored(copy: &[u8]) -> Option<Self> {
         let (profile, rest) = copy.split_first()?;
         let (table, rest) = rest.split_at_checked(TABLE)?;
-        let (map, factory) = rest.split_at_checked(MAP)?;
+        let (map, rest) = rest.split_at_checked(MAP)?;
+        let (factory, mut slots) = rest.split_at_checked(MAP)?;
+        // Behind the slots: the layer, and in some copies an earlier keymap of no known layer.
+        let both = MODTAP.saturating_add(TOGGLE);
+        let (mut layer, mut earlier): (Option<u8>, &[u8]) = (None, &[]);
+        let more = slots.len().saturating_sub(both);
+        if more == 1 || more == MAP.saturating_add(1) {
+            let (before, after) = slots.split_at_checked(both)?;
+            let (first, rest) = after.split_first()?;
+            (slots, layer, earlier) = (before, Some(*first), rest);
+        }
+        let (modtap, toggle) = slots.split_at_checked(MODTAP).unwrap_or((slots, &[]));
         let values = Self {
             profile: *profile,
+            layer,
             table: table.to_vec(),
             map: map.to_vec(),
             factory: factory.to_vec(),
+            modtap: modtap.to_vec(),
+            toggle: toggle.to_vec(),
+            earlier: earlier.to_vec(),
+            other: Vec::new(),
         };
         values.is_known().then_some(values)
     }
 
-    /// The keys that do not react the same in both.
+    /// The keys that do not react or do the same in both.
     pub(super) fn differing(&self, now: &Self) -> Vec<u8> {
         let places = self.places().into_iter();
         places
-            .filter(|p| self.record(*p) != now.record(*p))
+            .filter(|p| {
+                self.record(*p) != now.record(*p)
+                    || entry(&self.map, *p) != entry(&now.map, *p)
+                    || self.job(*p) != now.job(*p)
+            })
             .collect()
     }
 
@@ -343,11 +487,31 @@ impl Values {
     }
 }
 
+/// What its keys can do besides, and what is to be known of the keymap in use.
+fn more(values: &Values) -> MoreKeys {
+    MoreKeys {
+        mouse: true,
+        held: 3,
+        layers: None,
+        // Of the entries only one that types a key was seen to be written.
+        not_tried: true,
+        profiles: None,
+        half: values.half(),
+        keys_for: if values.is_for_a_mac() {
+            dc_core::input_keys::KeysFor::Mac
+        } else {
+            dc_core::input_keys::KeysFor::Windows
+        },
+        no_keys_in_copy: false,
+        unfinished: None,
+    }
+}
+
 /// Everything about a keyboard, to show and to change. `tried`: whether somebody was seen to change depths on this model, and rapid trigger.
 pub(super) fn reading(
     (vendor, product): (u16, u16),
     firmware: u16,
-    tried: [bool; 2],
+    tried: [bool; 3],
     values: &Values,
 ) -> KeyReading {
     let raw = values.raw_keys().unwrap_or_default();
@@ -372,7 +536,7 @@ pub(super) fn reading(
         layout: Some(Layout::MchoseHe { vendor, product }),
         offers: offers.collect(),
         map: KeyMap {
-            profile: values.profile,
+            profile: values.number(),
             keys: raw
                 .iter()
                 .map(|key| KeyBinding {
@@ -389,26 +553,34 @@ pub(super) fn reading(
                 rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
                 moves: keymap::moves(d),
                 ends: values.record(d.position).map(Record::ends),
-                job: keymap::jobs::job(d),
+                job: values.shown_job(d.position),
             })
             .collect(),
         limits: Some(LIMITS),
-        not_tried: false,
-        fixed: Some(ONLY_REACT),
+        not_tried: !tried[2],
+        fixed: None,
         rapid_needs_one: false,
         let_go: false,
         top: true,
         farthest_move: None,
         one_move: false,
-        more: dc_core::input_keys::MoreKeys::default(),
+        more: more(values),
         layer_not_tried: false,
         layer_unsure: false,
-        media_not_tried: false,
+        media_not_tried: true,
         functions: Vec::new(),
         depths_not_tried: !tried[0],
         rapid_not_tried: !tried[1],
         letter_jobs: Vec::new(),
-        jobs: KeyJobs::default(),
+        jobs: KeyJobs {
+            last_wins: true,
+            one_of: Some(PairWays::Known),
+            tap_hold: true,
+            stays: true,
+            // Their entries were written, and no second job was seen at work.
+            not_tried: true,
+            ..KeyJobs::default()
+        },
         kept: true,
         firmware: Some(firmware),
         raw,
@@ -425,6 +597,54 @@ pub(in crate::input) fn ends(copy: &[u8]) -> Vec<(u8, KeyEnds)> {
     values.places().into_iter().filter_map(one).collect()
 }
 
+/// A copy of the keys of one layer, as `keys` has them, with what belongs to the whole profile as an older copy `profile` of the same
+/// profile has it: how the keys react, and the slots that no key of the layer names. Both are bytes of copies.
+pub(in crate::input) fn joined(
+    keys: &[u8],
+    profile: &[u8],
+) -> Option<(Vec<u8>, Vec<RawKey>, Vec<RawDepth>)> {
+    let mut new = Values::stored(keys)?;
+    let old = Values::stored(profile).filter(|old| old.profile == new.profile)?;
+    new.table.clone_from(&old.table);
+    // A keymap of no known layer stays in the file.
+    new.earlier = match old.layer {
+        None => old.map.clone(),
+        Some(_) => old.earlier.clone(),
+    };
+    for (toggle, size) in [(false, 6), (true, 3)] {
+        let (from, kinds): (&[u8], &[u8]) = if toggle {
+            (&old.toggle, &[0x91])
+        } else {
+            (&old.modtap, &[0x92, 0x93, 0x94, 0x95])
+        };
+        let named: Vec<u8> = new
+            .map
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|[kind, ..]| kinds.contains(kind))
+            .map(|[_, slot, _]| *slot)
+            .collect();
+        let to = if toggle {
+            &mut new.toggle
+        } else {
+            &mut new.modtap
+        };
+        for (slot, (to, was)) in (0_u8..32).zip(to.chunks_mut(size).zip(from.chunks(size))) {
+            if !named.contains(&slot) && to.len() == was.len() {
+                to.copy_from_slice(was);
+            }
+        }
+    }
+    let (raw, depths) = (new.raw_keys()?, new.raw_depths()?);
+    Some((new.to_store(), raw, depths))
+}
+
+/// Whether the bytes of a copy say which layer its keymap is of.
+pub(in crate::input) fn has_layer(copy: &[u8]) -> bool {
+    Values::stored(copy).is_some_and(|v| v.layer.is_some())
+}
+
 /// Whether a copy is whole.
 pub(in crate::input) fn is_whole(
     profile: u8,
@@ -433,7 +653,7 @@ pub(in crate::input) fn is_whole(
     depths: &[RawDepth],
 ) -> bool {
     Values::stored(copy).is_some_and(|v| {
-        v.profile == profile
+        v.number() == profile
             && v.raw_keys().as_deref() == Some(keys)
             && v.raw_depths().as_deref() == Some(depths)
     })

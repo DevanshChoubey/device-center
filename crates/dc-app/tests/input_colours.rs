@@ -11,7 +11,9 @@
 mod rig;
 
 use dc_api::ApiError;
-use dc_api::input_devices::{Colour, InputState, KeyColours, KeyPosition, Painted};
+use dc_api::input_devices::{
+    Colour, InputState, KeyColours, KeyPosition, Painted, ZoneLook, Zones,
+};
 use dc_app::route::{InputSub, Route};
 use dc_app::view::input::key_colours::PaintAsk;
 use rig::inputs::*;
@@ -35,21 +37,54 @@ fn says(red: &[KeyPosition], kept: bool) -> KeyColours {
     let now = |k: &KeyPosition| (*k, if red.contains(k) { LIT } else { BLUE });
     KeyColours {
         keys: all.iter().map(now).collect(),
-        shown: true,
+        shown: Some(true),
         originals: if kept {
             all.iter().map(|k| (*k, BLUE)).collect()
         } else {
             Vec::new()
         },
         other_effect: false,
+        brightness: None,
+        original_brightness: None,
+        most_brightness: None,
+        zones: Zones::default(),
         read_at: at("14:30"),
         current: true,
     }
 }
 
+const GREEN: Colour = rgb(0, 0xFF, 0);
+
+/// Two zones: the first with an effect and another in turn, the second, W, A, S and D, in one colour.
+fn zoned() -> KeyColours {
+    let mut now = says(&[], true);
+    let zone = |k: &KeyPosition| u8::from(WASD.contains(k));
+    now.zones.keys = now.keys.iter().map(|(k, _)| (*k, zone(k))).collect();
+    let look = |effect, colour| ZoneLook {
+        effect,
+        colour,
+        speed: 127,
+    };
+    now.zones.looks = vec![(look(4, BLUE), 1), (look(1, GREEN), 0)];
+    now.zones.changed = true;
+    now
+}
+
+/// Changing the zones waits for the owner's yes (`ZONES_ARE_CHANGED`).
+#[test]
+fn a_keyboard_with_zones_shows_no_row_and_no_chip_of_them() {
+    let (rig, fake) = open(&zoned());
+    hides(
+        "zones",
+        &rig,
+        &["Zones", "Put the chosen keys in", "Put the zones back"],
+    );
+    assert_eq!(paints(&fake), vec![]);
+}
+
 fn hidden(red: &[KeyPosition]) -> KeyColours {
     let mut now = says(red, true);
-    now.shown = false;
+    now.shown = Some(false);
     now
 }
 
@@ -277,6 +312,10 @@ fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let draft = ["W A S D", "Colour: Red"];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let (mut rig, _) = open_in(&wooting(), mode);
+        rig.advance_ms(100);
+        rig.snapshot(&format!("input_colours_brightness_{theme}"));
+        results.extend(rig.take_snapshot_results());
         for (name, now, clicks, end) in [
             ("one", says(&[], false), &[][..], None),
             ("draft", says(&[], false), &draft, None),
@@ -317,4 +356,75 @@ fn the_pages_match_their_snapshots() {
         rig.snapshot(&format!("input_colours_narrow_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
+}
+
+/// A Wooting: it does not say whether the colours are seen, and its brightness is changed here.
+fn wooting() -> KeyColours {
+    let mut now = says(&[], true);
+    now.shown = None;
+    (now.brightness, now.original_brightness) = (Some(128), Some(255));
+    now
+}
+
+#[test]
+fn a_keyboard_that_has_its_brightness_here_says_what_saving_keeps() {
+    let (mut rig, fake) = open(&wooting());
+    shows("wooting", &rig, &["Brightness", "Now 50%"]);
+    hides("wooting", &rig, &["On the keyboard", "Show them"]);
+    rig.click("W A S D");
+    rig.click("Colour: Red");
+    assert!(has(
+        &rig,
+        "Saving also keeps colours and brightness that were chosen elsewhere"
+    ));
+    rig.click("Cancel");
+    rig.click("75%");
+    assert_eq!(paints(&fake).last(), Some(&PaintAsk::Brightness(191)));
+    ends(&mut rig, &fake, Ok(Painted::Confirmed), wooting());
+    fake.0.lock().unwrap().paint_ends = None;
+    rig.click("Put it back");
+    assert_eq!(paints(&fake).last(), Some(&PaintAsk::Brightness(255)));
+}
+
+#[test]
+fn a_keyboard_that_stores_before_it_can_be_asked_is_not_said_to_have_stored_nothing() {
+    let (mut rig, fake) = open(&wooting());
+    rig.click("W A S D");
+    rig.click("Colour: Red");
+    rig.click("Save");
+    let end = Ok(Painted::NotConfirmed(vec![W]));
+    let mut now = wooting();
+    for key in &mut now.keys {
+        if WASD.contains(&key.0) && key.0 != W {
+            key.1 = LIT;
+        }
+    }
+    ends(&mut rig, &fake, end, now);
+    assert!(!has(&rig, "none was stored"));
+    assert!(has(
+        &rig,
+        "did not take the colour of W. It had already stored the change"
+    ));
+    // The way back is there.
+    rig.click("Put the originals back");
+}
+
+#[test]
+fn a_brightness_is_saved_at_a_click_so_what_that_replaces_is_said_before() {
+    let (rig, fake) = open(&wooting());
+    assert!(has(&rig, "One click saves all the lights of this profile"));
+    assert!(!has(&rig, "Tachyon"));
+    assert_eq!(paints(&fake), vec![]);
+}
+
+#[test]
+fn what_tachyon_mode_refuses_is_said_before_a_click() {
+    let mut now = wooting();
+    now.most_brightness = Some(179);
+    let (rig, fake) = open(&now);
+    assert!(has(
+        &rig,
+        "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused."
+    ));
+    assert_eq!(paints(&fake), vec![]);
 }

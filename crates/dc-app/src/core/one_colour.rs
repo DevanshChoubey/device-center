@@ -67,7 +67,14 @@ impl AppCore {
     /// The colours of single keys are a change by hand as well, once one goes to the keyboard.
     pub(crate) fn colours_by_hand(&mut self, id: DeviceId, step: &ColourStep) {
         match step {
-            ColourStep::Save | ColourStep::Show | ColourStep::OldEffect => self.leave_lights_of(id),
+            ColourStep::Save
+            | ColourStep::Show
+            | ColourStep::OldEffect
+            | ColourStep::Brightness(_)
+            | ColourStep::Zone(..)
+            | ColourStep::Look(..)
+            | ColourStep::ShowZones
+            | ColourStep::ZonesBack => self.leave_lights_of(id),
             ColourStep::Pick(_) | ColourStep::Cancel => {}
         }
     }

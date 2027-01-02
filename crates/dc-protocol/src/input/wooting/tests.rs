@@ -80,6 +80,8 @@ struct Keyboard {
     reads: usize,
     sent: Vec<Vec<u8>>,
     waiting: VecDeque<Vec<u8>>,
+    /// What its keys type, place by place.
+    codes: Vec<u8>,
 }
 
 fn codes_of() -> Vec<u8> {
@@ -130,6 +132,7 @@ impl Keyboard {
             reads: 0,
             sent: Vec::new(),
             waiting: VecDeque::new(),
+            codes: codes_of(),
         }
     }
 
@@ -147,9 +150,14 @@ impl Keyboard {
 
     fn answer(&mut self, command: u8, status: u8, body: &[u8]) {
         let [low, high] = u16::try_from(body.len()).unwrap().to_le_bytes();
-        let mut report = vec![4, 0xD1, 0xDA, command, status, low, high];
+        // The smallest of the reports it fits in, from the fourth on.
+        let (number, size) = REPORTS[3..]
+            .iter()
+            .find(|(_, size)| body.len() + 6 <= *size)
+            .unwrap();
+        let mut report = vec![*number, 0xD1, 0xDA, command, status, low, high];
         report.extend(body);
-        report.resize(511, 0);
+        report.resize(size + 1, 0);
         self.waiting.push_back(report);
     }
 
@@ -169,7 +177,7 @@ impl Keyboard {
                 0x0B => vec![self.active],
                 0x27 => self.profile.base.clone(),
                 0x30 => {
-                    let codes = codes_of();
+                    let codes = self.codes.clone();
                     let rows = codes
                         .chunks(21)
                         .map(|row| Field::bytes(1, message(&[Field::bytes(1, row.to_vec())])));
@@ -368,6 +376,22 @@ fn a_firmware_whose_messages_are_not_known_is_not_asked_further() {
         assert_eq!(outcome, KeyOutcome::NotRead(ReadError::ModelNotRecognised));
         assert_eq!(keyboard.sent.len(), 1);
     }
+}
+
+#[test]
+fn one_depth_for_all_keys_goes_into_one_bigger_report_and_goes_back() {
+    let mut keyboard = Keyboard::new();
+    // A key that types in every place of the five rows of a 60% keyboard.
+    keyboard.codes = vec![0xFF; 126];
+    keyboard.codes[21..105].fill(1);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let all: Vec<u8> = (21..105).collect();
+    let reading = confirmed(keyboard.depths(&mut backup, &all, to(180)));
+    assert!(reading.depths.iter().all(|d| d.press == PressDepth(180)));
+    let report = keyboard.sent.iter().find(|s| s[3] == 0x15 && s.len() > 33);
+    assert!(report.is_some(), "a bigger report than the smallest one");
+    confirmed(keyboard.depths(&mut backup, &all, DepthChange::Original));
+    assert_eq!(keyboard.profile.depths, [] as [u8; 0]);
 }
 
 #[test]
@@ -675,7 +699,11 @@ fn allowed(report: &[u8], length: usize) -> bool {
 fn only_these_reports_may_be_sent() {
     let question = |command, slot| allowed(&[1, 0xD1, 0xDA, command, slot], QUESTION);
     for command in 0..=255 {
-        let ours = [0x01, 0x0B, 0x26, 0x27, 0x30, 0x31, 0x34, 0x35, 0x3D].contains(&command);
+        // 08 stores the lights, and 23, 24 and 32 read them (`colours.rs`).
+        let ours = [
+            0x01, 0x08, 0x0B, 0x23, 0x24, 0x26, 0x27, 0x30, 0x31, 0x32, 0x34, 0x35, 0x3D,
+        ]
+        .contains(&command);
         assert_eq!(question(command, 0), ours, "{command:02X}");
         assert!(!question(command, 4));
     }
@@ -703,6 +731,13 @@ fn only_these_reports_may_be_sent() {
     ));
     assert!(change(0x1D, 1, &WASD, 33) && !change(0x1D, 0, &WASD, 33));
     assert!(change(0x18, 0, &PAIR, 33) && !change(0x18, 1, &PAIR, 33));
+    // The lights are written for now only, and only in the shape that they have.
+    for kind in [0x0E, 0x0F, 0x16] {
+        assert!(
+            !change(kind, 1, &BASE, 33) && !change(kind, 0, &BASE, 33) && !change(kind, 0, &[], 33),
+            "{kind:02X}"
+        );
+    }
     // What all keys have, what they do, the device, a wrong group.
     for kind in [0x07, 0x0B, 0x11, 0x12, 0x14, 0x17, 0x1A, 0x1B, 0x28] {
         assert!(
