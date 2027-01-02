@@ -244,3 +244,8 @@ fn the_other_writes_are_built_the_same() {
         }
     }
 }
+
+/// The state a real P30i sent (firmware 01.65).
+pub(super) fn state_frame_of_p30i() -> Frame {
+    states::state_frame(include_str!("captures/a3959_01.65.txt"))
+}

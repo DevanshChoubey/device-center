@@ -54,6 +54,20 @@ const A3951_OFFICIAL: SourceKind = SourceKind::Official {
     app: "Soundcore 2.9.9 and 5.0.35",
     place: "A3951DeviceManager state parsers and m1 noise control write",
 };
+/// The state request of a model that the app builds with another model's classes, and that nobody recorded.
+const fn app_read(place: &'static str) -> ModelSend {
+    official(
+        0x0101,
+        "Soundcore app 5.0.35, its model registry (PairFree data/soundcore/devices.json)",
+        "Soundcore state request",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L640-L645",
+        SourceKind::Official {
+            app: "Soundcore 5.0.35",
+            place,
+        },
+    )
+}
+
 const fn family_read(first: &'static str) -> ModelSend {
     official(
         0x0101,
@@ -668,6 +682,18 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 "https://github.com/Hazaru65/soundcore-liberty5-windows/blob/66b6848bc509adb506eaf79e11c7ba685ced3eec/docs/protocol-notes.md#L19-L43",
             ),
         ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::A30i,
+        sends: Sends::Only(&[app_read("A3958AnalysisService and A3958CmdService")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeNoteC,
+        sends: Sends::Only(&[app_read("A3948AnalysisService and A3948CmdService")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeQ20Plus,
+        sends: Sends::Only(&[app_read("A3951DeviceManager")]),
     },
     ModelSends {
         model: SoundcoreModelId::P30i,
