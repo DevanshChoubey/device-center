@@ -203,6 +203,24 @@ impl Backups {
         }
     }
 
+    /// Gives the copy of this profile another name, under which nothing reads it: a new one can then be made, and nothing is lost.
+    pub(super) fn set_aside(&self, id: DeviceId, profile: u8) -> Result<(), Failure> {
+        let path = self.path(id, profile);
+        for number in 1..=u8::MAX {
+            let aside = path.with_extension(format!("json.before-{number}"));
+            // A link never takes the place of a file that is there.
+            match fs::hard_link(&path, &aside) {
+                Ok(()) => {
+                    fs::remove_file(&path)?;
+                    return Ok(());
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(Failure::Io(ErrorKind::AlreadyExists))
+    }
+
     /// Writes a copy that was loaded from here again, with the times of the changes since.
     pub(super) fn update(&self, id: DeviceId, kept: &Kept) -> Result<(), Failure> {
         let temp = self.write_beside(kept)?;

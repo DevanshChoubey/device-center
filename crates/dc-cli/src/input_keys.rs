@@ -380,7 +380,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             say(&text)?;
         }
         let not_tried = [
-            device.cut_off().map(str::to_owned),
+            device.may_be_wrong(),
             device.keys_not_tried(),
             device.layer_not_tried(),
             device.layer_unsure().map(str::to_owned),

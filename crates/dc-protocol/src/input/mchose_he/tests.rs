@@ -1542,3 +1542,47 @@ fn a_copy_without_a_layer_is_not_given_the_keys_that_another_copy_says_were_chan
     let reading = keyboard.read();
     assert!(!copy.complete(&reading, &[&other]));
 }
+
+#[test]
+fn taking_a_job_off_a_key_without_one_is_not_called_done() {
+    let mut keyboard = Keyboard::new();
+    let mut copy = back_up(&keyboard.read()).unwrap();
+    let outcome = jobs_of(&mut keyboard, &mut copy, W, JobChange::Off);
+    assert!(
+        matches!(outcome, KeyOutcome::Refused(NotChanged::ReadOnly(why)) if why.contains("no second job")),
+        "{outcome:?}"
+    );
+    assert!(keyboard.sent.iter().all(|r| r[2] != 0x09));
+}
+
+/// `07` is read for the first layer only; the source gives it per layer, so it says nothing of the keys for a Mac.
+#[test]
+fn half_a_job_on_the_keys_for_a_mac_that_the_copy_has_too_is_mended_by_hand() {
+    let mut keyboard = Keyboard::new();
+    keyboard.config[1] = 6;
+    let at = usize::from(place(W)) * 3;
+    keyboard.map[at..at + 3].copy_from_slice(&[0x94, 0x01, 0x2E]);
+    let mut copy = back_up(&keyboard.read()).unwrap();
+    let refused = jobs_of(&mut keyboard, &mut copy, W, JobChange::Off);
+    assert!(matches!(refused, KeyOutcome::Refused(_)), "{refused:?}");
+    let refused = give(&mut keyboard, &mut copy, W, KeyChange::Original);
+    assert!(matches!(refused, KeyOutcome::Refused(_)), "{refused:?}");
+    let key = KeyChange::Key(KeyStroke::new(0, S).unwrap());
+    confirmed(give(&mut keyboard, &mut copy, W, key));
+    assert_eq!(keyboard.map[at..at + 3], [0x10, 0, S]);
+}
+
+#[test]
+fn taking_a_pair_off_keeps_a_slot_that_the_other_layer_names() {
+    let mut keyboard = Keyboard::new();
+    let mut copy = back_up(&keyboard.read()).unwrap();
+    let pair = JobChange::Use(job_of(0));
+    confirmed(jobs_of(&mut keyboard, &mut copy, W, pair));
+    // For a Mac another key, with another program, names the slot that W has.
+    let slot = keyboard.map[usize::from(place(W)) * 3 + 1];
+    keyboard.other_map[usize::from(place(A)) * 3..][..3].copy_from_slice(&[0x92, slot, 20]);
+    let from = 256 + usize::from(slot) * 6;
+    let had = keyboard.modtap[from..from + 6].to_vec();
+    confirmed(jobs_of(&mut keyboard, &mut copy, W, JobChange::Off));
+    assert_eq!(keyboard.modtap[from..from + 6], had);
+}

@@ -207,6 +207,8 @@ pub(in crate::input) struct Colours {
     /// Tachyon mode is on.
     tachyon: bool,
     wrote: bool,
+    /// Another profile was chosen on the keyboard while the colours were written.
+    switched: bool,
     end: Option<End>,
 }
 
@@ -231,6 +233,7 @@ impl Colours {
             writes: Vec::new(),
             tachyon: false,
             wrote: false,
+            switched: false,
             end: None,
         })
     }
@@ -348,8 +351,11 @@ impl Colours {
             },
             Step::Write(index) => {
                 let asked_which = matches!(self.writes.get(index), Some(Ask::Active));
-                if asked_which && message.first() != Some(&self.slot) {
-                    return self.fail(ReadError::NotReported);
+                if asked_which && let Some(now) = message.first().filter(|now| **now != self.slot) {
+                    // The profile in use is loaded again, which drops what was written into its working memory; nothing is stored.
+                    self.switched = true;
+                    self.writes.truncate(index.saturating_add(1));
+                    self.writes.push(Ask::Reload(*now));
                 }
                 self.write(index.saturating_add(1));
             }
@@ -460,6 +466,8 @@ impl Colours {
     fn write(&mut self, index: usize) {
         if index < self.writes.len() {
             self.go_to(Step::Write(index));
+        } else if self.switched {
+            self.fail(ReadError::NotReported);
         } else {
             // Everything is read again.
             self.go_to(Step::Core);

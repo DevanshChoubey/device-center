@@ -416,6 +416,22 @@ pub enum KeyRequest {
 }
 
 impl KeyRequest {
+    /// The one key that it changes what it does, if it is of one.
+    fn key(self) -> Option<KeyPosition> {
+        match self {
+            Self::One(position, _) | Self::Job(position, _) => Some(position),
+            Self::Depth(..)
+            | Self::Depths(..)
+            | Self::Profile(_)
+            | Self::Deeper(..)
+            | Self::Macro(_)
+            | Self::Ready(_)
+            | Self::Unready
+            | Self::PutAllBack
+            | Self::Keep => None,
+        }
+    }
+
     fn makes_copy(self) -> bool {
         match self {
             Self::One(_, KeyChange::Original)
@@ -691,7 +707,12 @@ impl InputSnapshot {
             rapid_needs_one: reading.rapid_needs_one,
             farthest_move: reading.farthest_move,
             one_move: reading.one_move,
-            more: reading.more,
+            more: MoreKeys {
+                // What the copy on disk says.
+                no_keys_in_copy: backup.is_some_and(|b| b.has_no_keys_of(reading)),
+                unfinished: backup.and_then(KeyBackup::unfinished),
+                ..reading.more
+            },
             media_not_tried: reading.media_not_tried,
             other_keys: other_keys(reading, backup),
             functions: reading.functions.clone(),
@@ -1145,6 +1166,7 @@ impl InputKeys {
                 // Half of a job of ours, which a change that was cut off left, is taken off.
                 Some(KeyJob::Other) if self.more.half.contains(&Some(position)) => Ok(()),
                 Some(KeyJob::Other) => Err(refused(BY_PRESS)),
+                Some(KeyJob::None) => Err(refused("this key has no second job")),
                 Some(_) => Ok(()),
                 None => Err(refused(NO_JOBS)),
             };
@@ -1811,8 +1833,14 @@ impl Desk<'_> {
     ) -> Result<(), ApiError> {
         let reading = self.read_keys(known, slot, Some(backups), None)?;
         let profile = reading.map.profile;
-        if backups.load(id, profile).map_err(not_kept)?.is_some() {
-            return Err(refused(HAS_COPY));
+        let mut renewed = false;
+        if let Some(kept) = backups.load(id, profile).map_err(not_kept)? {
+            // One that no key can be changed against is the only one that makes way for a new one.
+            if !matches!(choice, KeyCopyChoice::New) || !kept.backup.has_no_keys_of(&reading) {
+                return Err(refused(HAS_COPY));
+            }
+            backups.set_aside(id, profile).map_err(not_kept)?;
+            renewed = true;
         }
         match choice {
             KeyCopyChoice::New => {
@@ -1828,9 +1856,10 @@ impl Desk<'_> {
             }
         }
         // Recompute the original override state for the chosen copy immediately.
-        if known
-            .keys(slot)
-            .is_some_and(|keys| keys.uses_profile_defaults())
+        if renewed
+            || known
+                .keys(slot)
+                .is_some_and(|keys| keys.uses_profile_defaults())
         {
             self.keys_are(known, slot, &reading, Some(backups), false);
         }
@@ -1873,6 +1902,12 @@ impl Desk<'_> {
         let shown = wooting::shown(known, slot, requested)?;
         let mut kept = self.backup(known, slot, id, backups, requested.makes_copy())?;
         let was_cut_off = kept.backup.is_cut_off();
+        let was_open = kept.backup.unfinished();
+        // Noted on the disk before anything goes out, so that it is known after a start, too.
+        let key = requested.key();
+        if was_open.is_none() {
+            kept.backup.set_unfinished(key);
+        }
         let (model, now) = (known.interface.model, self.clock.now());
         if model.family == Family::Via {
             let depth = matches!(requested, KeyRequest::Depth(..) | KeyRequest::Depths(..));
@@ -1909,6 +1944,12 @@ impl Desk<'_> {
         if note.sent == Some(0) && !was_cut_off {
             round_ended(id, kept.backup.profile(), backups, true);
         }
+        // Over: confirmed for the key that was open, or nothing of this change went out.
+        let put_right = end == Ok(WriteOutcome::Confirmed)
+            && (requested == KeyRequest::PutAllBack || key == was_open.or(key));
+        if put_right || (note.sent == Some(0) && was_open.is_none()) {
+            self.unfinished_is_over(known, slot, id, kept.backup.profile(), backups);
+        }
         if requested == KeyRequest::PutAllBack
             && let Some(snapshot) = known.snapshots.get_mut(&slot)
         {
@@ -1916,6 +1957,30 @@ impl Desk<'_> {
             snapshot.macros_are_old(self.clock.now());
         }
         end
+    }
+
+    /// Notes that no key of this profile is left open.
+    fn unfinished_is_over(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        id: DeviceId,
+        profile: u8,
+        backups: &Backups,
+    ) {
+        if let Ok(Some(mut kept)) = backups.load(id, profile)
+            && kept.backup.unfinished().is_some()
+        {
+            kept.backup.set_unfinished(None);
+            if let Err(failure) = backups.update(id, &kept) {
+                let _ = not_kept(failure);
+                return;
+            }
+        }
+        if let Some(keys) = known.keys(slot) {
+            keys.more.unfinished = None;
+        }
+        self.shared.publish(known);
     }
 
     /// Has the conversation of a change, and takes in how it ended.

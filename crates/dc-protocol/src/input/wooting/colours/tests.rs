@@ -325,5 +325,7 @@ fn nothing_is_stored_when_the_profile_is_switched_while_the_colours_are_written(
     keyboard.switches = true;
     let end = keyboard.wish(Wish::Paint(vec![(W, RED)], None));
     assert!(matches!(end, End::NotConfirmed(_)), "{end:?}");
-    assert_eq!(keyboard.changes(), [0x16, 0x0E, 0x0F]);
+    // Nothing is stored, and the profile in use is loaded again, without what was written into it.
+    assert_eq!(keyboard.changes(), [0x16, 0x0E, 0x0F, 0x26]);
+    assert_eq!(keyboard.sent.iter().find(|s| s[3] == 0x26).unwrap()[4], 1);
 }

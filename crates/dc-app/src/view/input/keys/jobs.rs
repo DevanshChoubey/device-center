@@ -4,7 +4,7 @@
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyJobs, KeyOffer, KeyPosition,
-    KeyRequest, KeyStroke, PairWays, is_single, second_point_note,
+    KeyRequest, KeyStroke, KeysFor, PairWays, is_single, second_point_note,
 };
 
 use super::by_depth::{DeepDraft, DeepView, deep_view, why_not};
@@ -352,9 +352,11 @@ fn kinds_of(
 }
 
 /// What is said of a key that a change left with half of a second job.
-fn half_of_a_job(name: &str, copy_differs: bool) -> (&'static str, String) {
+fn half_of_a_job(name: &str, copy_differs: bool, keys_for: KeysFor) -> (&'static str, String) {
     let back = if copy_differs {
         "Taking it off gives it back what it had."
+    } else if keys_for == KeysFor::Mac {
+        "The saved copy is damaged in the same way, so what this key did before is not known. Give it a key on the keys page."
     } else {
         "The saved copy is damaged in the same way, so what this key did before is not known. Taking it off gives the key the job it had when new."
     };
@@ -617,7 +619,7 @@ impl Told<'_> {
             what: if half && fixed.is_none() {
                 // A half that the copy has too is not among what was changed here.
                 let ours = self.keys.changed_jobs.iter().any(|(at, _)| *at == key);
-                Some(half_of_a_job(&name, ours))
+                Some(half_of_a_job(&name, ours, self.keys.more.keys_for))
             } else if nothing {
                 None
             } else {
@@ -652,11 +654,17 @@ impl Told<'_> {
             warns: !nothing && draft.kind.is_pair(),
             use_it: (another || (!nothing && !is_set && draft.kind != JobKind::Nothing))
                 .then(|| self.use_it(draft, free)),
-            off: (half && fixed.is_none() || is_set && !nothing && !another)
+            off: (half && fixed.is_none() && !self.by_hand(key) || is_set && !nothing && !another)
                 .then_some((free, KeyRequest::Job(key, JobChange::Off))),
             name,
             fixed,
         }
+    }
+
+    /// Whether half of a job at `key` can only be mended by giving the key a key: on the keys for a Mac, when the copy has the same.
+    fn by_hand(&self, key: KeyPosition) -> bool {
+        let ours = self.keys.changed_jobs.iter().any(|(at, _)| *at == key);
+        self.keys.more.keys_for == KeysFor::Mac && !ours
     }
 
     fn what(&self, name: &str, kind: JobKind, has: KeyJob) -> Option<(&'static str, String)> {

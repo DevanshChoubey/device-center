@@ -442,6 +442,8 @@ pub struct KeyBackup {
     tops: Vec<u8>,
     /// As [`KeyBackup::is_cut_off`].
     cut_off: bool,
+    /// As [`KeyBackup::unfinished`].
+    unfinished: Option<KeyPosition>,
 }
 
 /// [`KeyBackup`] in a file.
@@ -471,6 +473,8 @@ struct Stored {
     tops: Vec<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cut_off: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unfinished: Option<KeyPosition>,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -543,6 +547,7 @@ impl TryFrom<Stored> for KeyBackup {
             let_go,
             tops,
             cut_off,
+            unfinished,
         } = stored;
         let whole = match family(layout) {
             Family::Razer
@@ -604,6 +609,7 @@ impl TryFrom<Stored> for KeyBackup {
             let_go,
             tops,
             cut_off,
+            unfinished,
         })
     }
 }
@@ -623,6 +629,7 @@ impl From<KeyBackup> for Stored {
             let_go: backup.let_go,
             tops: backup.tops,
             cut_off: backup.cut_off,
+            unfinished: backup.unfinished,
         }
     }
 }
@@ -765,6 +772,23 @@ impl KeyBackup {
             || (apex && analog::adds(&self.stored, &reading.stored, &[]).is_some())
             || self.depths.iter().any(lacks)
             || ((none || pairs) && family(self.layout) == Family::Via)
+    }
+
+    /// The key of the last change of keys that the keyboard did not confirm; it may have been cut off and left another way than asked.
+    #[must_use]
+    pub fn unfinished(&self) -> Option<KeyPosition> {
+        self.unfinished
+    }
+
+    /// Notes which key a change is about to be made of, or that none is open.
+    pub fn set_unfinished(&mut self, key: Option<KeyPosition>) {
+        self.unfinished = key;
+    }
+
+    /// Whether this copy of an MCHOSE keyboard does not say which keys it is of, so that no key is changed against it.
+    #[must_use]
+    pub fn has_no_keys_of(&self, reading: &KeyReading) -> bool {
+        family(self.layout) == Family::MchoseHe && self.lacks_layer(reading)
     }
 
     /// Whether this is a copy of an MCHOSE keyboard from before it was kept which layer its keys are of.
@@ -1206,6 +1230,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         let_go: Vec::new(),
         tops: Vec::new(),
         cut_off: false,
+        unfinished: None,
     })
     .ok()
 }

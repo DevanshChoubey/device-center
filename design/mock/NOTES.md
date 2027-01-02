@@ -2590,3 +2590,9 @@ while it is on, stay on this computer and are never stored; the page says so. St
 the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
 following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
+
+## 034: last points on MCHOSE keys (2027-01-02, not yet approved)
+
+- `in-more-half-mac`: on the keys for a Mac the second sentence ends "Give it a key on the keys page." and there is no "Take it off".
+- Keys page, in the line about the last change: "A change of {key} was not confirmed, so it may be wrong now. "Original" on the keys page puts it back."
+- Keys page, above the keys, where the saved copy does not say which keys it is of: a row "Make a new copy" with "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes what the keys do now as their original. The old file is kept." `dcx input keys <device> use-copy new` does the same.

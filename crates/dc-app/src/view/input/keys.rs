@@ -232,6 +232,8 @@ pub struct KeysView {
     pub title: &'static str,
     /// The choice between older copies, when there is one to make.
     pub older: Option<OlderCopies>,
+    /// The saved copy is one that no key can be changed against: whether a new one can be made now.
+    pub renew: Option<bool>,
     /// The profiles of the keyboard, when it goes through several of them.
     pub profiles: Option<ProfilePick>,
     /// The layers, when there are several, and the one that is shown.
@@ -1004,6 +1006,7 @@ impl<'a> Told<'a> {
             title,
             older: self.older(copy, now),
             profiles,
+            renew: self.renew(),
             layers,
             presses: self.keys.deeper.is_some(),
             layer_note: self.layer_note(),
@@ -1275,6 +1278,11 @@ impl<'a> Told<'a> {
     }
 
     /// The line about the last change, and what "Try again" asks for.
+    fn renew(&self) -> Option<bool> {
+        let can = !self.old && self.waits.is_none();
+        self.keys.more.no_keys_in_copy.then_some(can)
+    }
+
     fn profiles(&self) -> Option<ProfilePick> {
         let profiles = self.keys.more.profiles.filter(|p| p.count > 1)?;
         let tried = if profiles.not_tried {
@@ -1365,8 +1373,8 @@ impl<'a> Told<'a> {
                 | Ask::Ended(_, Ok(WriteOutcome::Confirmed)),
                 Some(KeyWrite::Pending { .. }) | None,
             ) => {
-                let cut_off = self.s.cut_off().filter(|_| !self.old);
-                let line = cut_off.map(|text| WriteLine::Refused(text.to_owned()));
+                let wrong = self.s.may_be_wrong().filter(|_| !self.old);
+                let line = wrong.map(WriteLine::Refused);
                 return (line.unwrap_or(WriteLine::None), None);
             }
         };

@@ -32,6 +32,8 @@ const SAME: &str = "a key cannot be a pair with itself";
 const NO_ROOM: &str = "this keyboard has no room for another key of that kind; take one off first";
 const SHARED_RULE: &str = "the other keys of this profile, for a Mac or for Windows, have a pair of this key with another rule; \
                            which key counts is the same for both";
+const NO_JOB: &str = "this key has no second job";
+const BY_HAND: &str = "it is not known what this key of the keys for a Mac did when new; give it a key on the keys page";
 const NOT_OURS: &str = "this key has a job that is only shown here; change that in M HUB";
 
 /// Whether the pieces that a keymap is written in cut the entry of this place in two: a change that is cut off there leaves a mix of
@@ -270,8 +272,24 @@ impl Values {
     /// copy has too, which is no original. A slot that no other key names is emptied.
     pub(super) fn go_new(&mut self, place: u8) -> Result<(), NotChanged> {
         let no_way = NotChanged::NoWayBack;
+        // The table of what keys did when new is read for the first layer, and no source says that it holds for the keys for a Mac.
+        if self.is_for_a_mac() {
+            return Err(NotChanged::ReadOnly(BY_HAND));
+        }
         let new = entry(&self.factory, place).filter(|e| !matches!(e, [0xF0, ..]));
-        let (new, has) = new.zip(entry(&self.map, place)).ok_or(no_way)?;
+        let new = new.ok_or(no_way)?;
+        self.replace_half(place, new)
+    }
+
+    /// Whether the keymap is that of the layer for a Mac.
+    pub(super) fn is_for_a_mac(&self) -> bool {
+        self.layer.is_some_and(|layer| layer % 4 == 2)
+    }
+
+    /// Puts `new` where half of a job is: the slot that it names is emptied when no other key names it, and its rule.
+    pub(super) fn replace_half(&mut self, place: u8, new: [u8; 3]) -> Result<(), NotChanged> {
+        let no_way = NotChanged::NoWayBack;
+        let has = entry(&self.map, place).ok_or(no_way)?;
         if !self.is_anothers(place, has) {
             let _ = match has[0] {
                 MOD_TAP | PAIR => self.set_slot(false, has[1], &[0; 6]),
@@ -319,7 +337,7 @@ impl Values {
     pub(super) fn take_off(&mut self, place: u8) -> Result<(), NotChanged> {
         let no_way = NotChanged::NoWayBack;
         let Some((job, own)) = self.job(place) else {
-            return Ok(());
+            return Err(NotChanged::ReadOnly(NO_JOB));
         };
         let own = own.ok_or(NotChanged::ReadOnly(NOT_OURS))?;
         let keeps = entry(&self.map, place).is_some_and(|e| self.is_anothers(place, e));
@@ -337,8 +355,13 @@ impl Values {
                         self.set_rule(key, 0).ok_or(no_way)?;
                     }
                 }
-                self.set_slot(false, slot, &[0; 6]).ok_or(no_way)?;
-                self.set_slot(false, other, &[0; 6])
+                // A slot that a key of the other layer names stays.
+                for (key, slot) in [(place, slot), (with, other)] {
+                    if !self.is_anothers(key, [PAIR, slot, 0]) {
+                        self.set_slot(false, slot, &[0; 6]).ok_or(no_way)?;
+                    }
+                }
+                Some(())
             }
             Job::Other => return Err(NotChanged::ReadOnly(NOT_OURS)),
         }

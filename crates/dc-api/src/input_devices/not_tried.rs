@@ -70,6 +70,21 @@ impl InputSnapshot {
         self.keys.as_ref()?.cut_off.then_some(CUT_OFF)
     }
 
+    /// What to know about keys that can be another way than asked: which key the last change that was not confirmed was of, or that a
+    /// change of several did not come to its end ([`Self::cut_off`]).
+    #[must_use]
+    pub fn may_be_wrong(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        let Some(position) = keys.more.unfinished else {
+            return self.cut_off().map(str::to_owned);
+        };
+        let offer = keys.offers.iter().find(|o| o.position == position)?;
+        Some(format!(
+            "A change of {} was not confirmed, so it may be wrong now. \u{201c}Original\u{201d} on the keys page puts it back.",
+            offer.name
+        ))
+    }
+
     /// That another program reads the keyboard, so that nothing is asked and changed. Without a capital letter and a full stop, as the reasons of errors.
     #[must_use]
     pub fn read_by_another(&self) -> Option<&'static str> {

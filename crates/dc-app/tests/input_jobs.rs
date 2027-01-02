@@ -12,7 +12,7 @@ mod rig;
 
 use dc_api::input_devices::{
     ByDepth, Counts, DepthJobs, DepthLimits, DepthPoints, InputSnapshot, InputState, JobChange,
-    KeyAction, KeyJob, KeyJobs, KeyPosition, KeyRequest, KeyStroke, KeyWrite, MediaKey,
+    KeyAction, KeyJob, KeyJobs, KeyPosition, KeyRequest, KeyStroke, KeyWrite, KeysFor, MediaKey,
     OtherAction, PressDepth, depth_key_of,
 };
 use dc_app::route::{InputSub, Route};
@@ -861,4 +861,16 @@ fn half_of_a_job_that_the_copy_has_too_goes_to_what_the_key_was_new_with() {
         "Taking it off gives the key the job it had when new"
     ));
     assert!(!says(&rig, "what it had"));
+}
+
+#[test]
+fn half_a_job_on_the_keys_for_a_mac_is_mended_on_the_keys_page() {
+    let mut s = with_jobs(&[(A, KeyJob::Other)]);
+    let keys = s.keys.as_mut().unwrap();
+    (keys.more.half, keys.more.keys_for) = ([Some(A), None], KeysFor::Mac);
+    keys.changed_jobs.clear();
+    let (mut rig, _) = open(&s);
+    rig.click("A");
+    assert!(says(&rig, "Give it a key on the keys page."));
+    hides("by hand", &rig, &["Take it off"]);
 }

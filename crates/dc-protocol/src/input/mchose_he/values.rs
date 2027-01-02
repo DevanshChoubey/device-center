@@ -487,6 +487,26 @@ impl Values {
     }
 }
 
+/// What its keys can do besides, and what is to be known of the keymap in use.
+fn more(values: &Values) -> MoreKeys {
+    MoreKeys {
+        mouse: true,
+        held: 3,
+        layers: None,
+        // Of the entries only one that types a key was seen to be written.
+        not_tried: true,
+        profiles: None,
+        half: values.half(),
+        keys_for: if values.is_for_a_mac() {
+            dc_core::input_keys::KeysFor::Mac
+        } else {
+            dc_core::input_keys::KeysFor::Windows
+        },
+        no_keys_in_copy: false,
+        unfinished: None,
+    }
+}
+
 /// Everything about a keyboard, to show and to change. `tried`: whether somebody was seen to change depths on this model, and rapid trigger.
 pub(super) fn reading(
     (vendor, product): (u16, u16),
@@ -544,15 +564,7 @@ pub(super) fn reading(
         top: true,
         farthest_move: None,
         one_move: false,
-        more: MoreKeys {
-            mouse: true,
-            held: 3,
-            layers: None,
-            // Of the entries only one that types a key was seen to be written.
-            not_tried: true,
-            profiles: None,
-            half: values.half(),
-        },
+        more: more(values),
         layer_not_tried: false,
         layer_unsure: false,
         media_not_tried: true,

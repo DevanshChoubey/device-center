@@ -131,22 +131,7 @@ impl Change {
                     continue;
                 }
                 To::Key(to) => {
-                    if now.job(*key).is_some() {
-                        return Err(NotChanged::ReadOnly(HAS_JOB));
-                    }
-                    let wanted = match to {
-                        // A half that the copy has is no original: what the key was new with is.
-                        KeyChange::Original if old.is_half(*key) => {
-                            entry(&now.factory, *key).ok_or(no_way)?
-                        }
-                        KeyChange::Original => entry(&old.map, *key).ok_or(no_way)?,
-                        KeyChange::Key(_)
-                        | KeyChange::Mouse(_)
-                        | KeyChange::Media(_)
-                        | KeyChange::Function(_)
-                        | KeyChange::Off => entry_of(to).ok_or(NotChanged::NotPossible)?,
-                    };
-                    new.set_entry(*key, wanted).ok_or(no_way)?;
+                    give_key(&mut new, now, &old, *key, to)?;
                     continue;
                 }
             };
@@ -168,6 +153,41 @@ impl Change {
         new.keep_shared_rules(now)?;
         Ok(new)
     }
+}
+
+/// Puts what is asked in `new` for the key `key`, which types one thing.
+fn give_key(
+    new: &mut Values,
+    now: &Values,
+    old: &Values,
+    key: u8,
+    to: KeyChange,
+) -> Result<(), NotChanged> {
+    let no_way = NotChanged::NoWayBack;
+    // Where nothing says what a key with half of a job had, it can be given a key: on the keys for a Mac, when the copy has the same
+    // half.
+    let by_hand = now.is_half(key) && old.is_half(key) && now.is_for_a_mac();
+    if by_hand && to != KeyChange::Original {
+        let wanted = entry_of(to).ok_or(NotChanged::NotPossible)?;
+        return new.replace_half(key, wanted);
+    }
+    if now.job(key).is_some() {
+        return Err(NotChanged::ReadOnly(HAS_JOB));
+    }
+    let wanted = match to {
+        // A half that the copy has is no original: what the key was new with is.
+        KeyChange::Original if old.is_half(key) && !now.is_for_a_mac() => {
+            entry(&now.factory, key).ok_or(no_way)?
+        }
+        KeyChange::Original if !old.is_half(key) => entry(&old.map, key).ok_or(no_way)?,
+        KeyChange::Original => return Err(NotChanged::ReadOnly(NOT_THIS)),
+        KeyChange::Key(_)
+        | KeyChange::Mouse(_)
+        | KeyChange::Media(_)
+        | KeyChange::Function(_)
+        | KeyChange::Off => entry_of(to).ok_or(NotChanged::NotPossible)?,
+    };
+    new.set_entry(key, wanted).ok_or(no_way)
 }
 
 const FUNCTION: u8 = 0xF0;

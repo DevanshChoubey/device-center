@@ -220,7 +220,7 @@ struct Rig {
     service: InputDevices,
     clock: Clock,
     id: DeviceId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 impl Rig {
@@ -240,8 +240,23 @@ impl Rig {
             service,
             clock,
             id,
-            _dir: dir,
+            dir,
         }
+    }
+
+    /// The program started again, with what it had on the disk.
+    fn restart(&mut self) {
+        let bus = Box::new(self.keyboard.clone());
+        let clock = self.clock.clone();
+        self.service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+        self.service.keep_backups_in(self.dir.path());
+        self.service.listed().wait().unwrap();
+        self.service.read_keys(self.id).wait().unwrap();
+    }
+
+    fn copy_file(&self) -> std::path::PathBuf {
+        let folder = self.dir.path().join("key-backups");
+        folder.join(format!("{}-1.json", self.id))
     }
 
     fn keys(&self) -> InputKeys {
@@ -409,4 +424,67 @@ fn putting_another_profile_in_use_finishes_nothing_of_a_change_that_was_cut_off(
         r.keys().cut_off,
         "it was put in use, and nothing was finished"
     );
+}
+
+#[test]
+fn a_change_that_was_not_confirmed_names_the_key_until_it_is_put_right() {
+    let mut r = Rig::new();
+    let a = KeyPosition(place(A).into());
+    let pair = JobChange::Use(KeyJob::LastWins {
+        with: KeyPosition(place(S).into()),
+    });
+    r.keyboard.with(|k| k.changes_left = 2);
+    assert_ne!(
+        r.service.set_job(r.id, a, pair).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    r.keyboard.with(|k| k.changes_left = usize::MAX);
+    r.restart();
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(
+        said.contains(" A ") && said.contains("\u{201c}Original\u{201d}"),
+        "{said}"
+    );
+    r.clock.advance(2_000);
+    let done = r.service.set_key(r.id, a, KeyChange::Original).wait();
+    assert_eq!(done, Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.service.snapshots()[0].may_be_wrong(), None);
+    assert!(r.service.set_job(r.id, a, JobChange::Off).wait().is_err());
+}
+
+#[test]
+fn a_copy_that_no_key_can_be_changed_against_can_be_made_again_and_the_old_file_stays() {
+    let mut r = Rig::new();
+    let a = KeyPosition(place(A).into());
+    let done = Ok(WriteOutcome::Confirmed);
+    assert_eq!(r.service.set_key(r.id, a, KeyChange::Off).wait(), done);
+    r.clock.advance(2_000);
+    assert_eq!(r.service.restore_keys(r.id).wait(), done);
+    // The copy of before, which says no layer, and beside it one of another port with the layer.
+    let file = r.copy_file();
+    let folder = file.parent().unwrap().to_owned();
+    std::fs::copy(&file, folder.join(format!("{}-1.json", "ab".repeat(16)))).unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    old["profile_bytes"].as_array_mut().unwrap().pop();
+    let old = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&file, &old).unwrap();
+    // Another program changed a key since.
+    r.keyboard
+        .with(|k| k.maps[1][usize::from(place(A)) * 3 + 2] = S);
+    r.restart();
+    assert!(r.keys().more.no_keys_in_copy);
+    r.clock.advance(2_000);
+    assert!(r.service.set_key(r.id, a, KeyChange::Off).wait().is_err());
+    r.service
+        .choose_key_copy(r.id, KeyCopyChoice::New)
+        .wait()
+        .unwrap();
+    assert!(!r.keys().more.no_keys_in_copy);
+    // It is there under another name, with the bytes it had.
+    let aside = folder.join(format!("{}-1.json.before-1", r.id));
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(aside).unwrap()).unwrap();
+    let old: serde_json::Value = serde_json::from_slice(&old).unwrap();
+    assert_eq!(kept["profile_bytes"], old["profile_bytes"]);
+    assert_eq!(r.service.set_key(r.id, a, KeyChange::Off).wait(), done);
 }

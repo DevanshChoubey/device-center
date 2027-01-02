@@ -4,7 +4,7 @@
 //! Which key and which kind of action are open is only the page's own, in egui's memory. The device is asked for
 //! nothing before an action is clicked.
 
-use dc_api::input_devices::{KeyChange, KeyPosition, KeyRequest};
+use dc_api::input_devices::{KeyChange, KeyCopyChoice, KeyPosition, KeyRequest};
 use egui::{
     Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo,
     WidgetType, pos2, vec2,
@@ -158,6 +158,7 @@ impl Page<'_> {
         let chosen = view.chosen.as_ref().map(|c| c.position);
         let mut asked = self.older(ui, view.older.as_ref(), svgs);
         asked = self.key_profiles(ui, view.profiles.as_ref()).or(asked);
+        asked = self.renew(ui, view.renew, svgs).or(asked);
         group_title(ui, view.title, pal);
         group(ui, pal, |ui| {
             if let Some((layers, shown)) = &view.layers {
@@ -193,6 +194,26 @@ impl Page<'_> {
         } else {
             footnote_of(ui, &view.footnote, pal);
         }
+        asked
+    }
+
+    /// In place of a copy that no key can be changed against.
+    fn renew(&self, ui: &mut Ui, can: Option<bool>, svgs: &mut Svgs) -> Option<Intent> {
+        let can = can?;
+        let mut asked = None;
+        group(ui, self.pal, |ui| {
+            let spec = plain(
+                "Make a new copy",
+                Some(
+                    "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes \
+                     what the keys do now as their original. The old file is kept.",
+                ),
+                None,
+            );
+            if row_act(ui, svgs, &spec, can, self.pal).clicked() && can {
+                asked = Some(Intent::ChooseKeyCopy(self.device, KeyCopyChoice::New));
+            }
+        });
         asked
     }
 

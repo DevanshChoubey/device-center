@@ -112,6 +112,22 @@ pub struct MoreKeys {
     /// Keys with half of a second job, as a change leaves them that was cut off. Taking the job off gives them back what they had. A
     /// change leaves two such keys at most; where there are more, the others show once these are mended.
     pub half: [Option<KeyPosition>; 2],
+    /// Which computer the keymap in use is for.
+    pub keys_for: KeysFor,
+    /// The saved copy does not say which keys it is of, so no key is changed against it until a new one is made.
+    pub no_keys_in_copy: bool,
+    /// A key whose last change the keyboard did not confirm.
+    pub unfinished: Option<KeyPosition>,
+}
+
+/// The computer a keymap is for, on a keyboard that has one for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeysFor {
+    /// Windows and Linux, and every keyboard that does not say.
+    #[default]
+    Windows,
+    /// A Mac. Nothing says what its keys did when the keyboard was new.
+    Mac,
 }
 
 /// The profiles that a keyboard goes through, and which one is in use.
