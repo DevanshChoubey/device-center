@@ -2333,7 +2333,7 @@ calibration values, and one byte, the type, separates a new height from the star
 
 ### Buttons
 
-Added 2026-01-01 (owner's yes for the button commands of these brands). The code is in `asus/buttons.rs`. `12 05 00` answers two bytes for each of eight buttons, in the
+Added 2027-01-01 (owner's yes for the button commands of these brands). The code is in `asus/buttons.rs`. `12 05 00` answers two bytes for each of eight buttons, in the
 order left, right, wheel click, back, forward, DPI, wheel up, wheel down: what it does and its kind (0 a key, 1 a mouse action). `51 21 00 00 <button> 01 <code> <kind>` sets one, where
 `<button>` is the code it had when new (`f0 f1 f2 e4 e5 e6 e8 e9`). Then the buttons are read again, and only when the mouse says the new one is it stored (`50 03`). The left and the
 right button are read and never written: the guard takes no other source than `f2 e4 e5 e6 e8 e9`.
@@ -2522,7 +2522,7 @@ Tried by others: everything on a Thorn V2 (54H20, revision 2) (A) and a HUAN (H)
 
 Added 2027-01-01 (owner's yes for the button commands of these brands). `lamzu/buttons.rs`. Class 3, command 0, for the profile in use: `[profile, button, 0, kind, length, bytes]`; the question sends kind `FF` and length 10. Buttons: 1 left, 2 right,
 3 wheel click, 4 back, 5 forward; on the Thorn V2 of the 54H20, revision 2, also 20, the DPI button. Both makers' web apps say this: [Lamzu's](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md) (12.1 to 12.4, `sm.SetButton`, official)
-and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). The maker's `env-models.json` gives every model the same five buttons (`KeyBindingSeq`). The DPI button is there only on that revision (id 0040), where
+and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). What each rests on: for **Lamzu** the reading of its app alone, which names the button ids once for all the mice it serves (12.3, its list `Q2`) and says nothing model by model; for **WLmouse** its data file [env-models.json](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json) too, which gives each of its 13 mice the same five (`KeyBindingSeq`). That file has no Lamzu mouse in it. Both are official readings, so both makers' mice meet H2. The DPI button is there only on that revision (id 0040), where
 [lamzu-hub-linux](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6) changed it on a real one; on the other models it has no second source that a person can press it, so it is not shown.
 
 **A button can get:** a mouse button, a key with Ctrl, Shift, Alt or the logo key, a media key, DPI up, down or next, or nothing. The left and the right button are read and never written; the guard takes no other number than 3, 4, 5 and 20.

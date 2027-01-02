@@ -7,9 +7,10 @@
 //! The left and the right button are read and never written; the guard refuses them. A button that plays a macro stays as it is.
 //!
 //! Sources, both of the makers' web apps: `DenzoNL/lamzuctl` `d16e85ae`, `PROTOCOL.md` 12 (Lamzu's Aurora 1.0.40, `index-CG8bcIP7.js`),
-//! and `ARTJ1/WLMouseHub` `3166992d`, `docs/PROTOCOL.md` (WL MOUSE HUB 1.0.47). The maker's data file `env-models.json` gives each
-//! model five buttons (`KeyBindingSeq` `01;04;05;02;03`). The Thorn V2 of the 54H20, revision 2
-//! (id 0040), has a sixth, the DPI button, changed on a real one by `ak4duy/lamzu-hub-linux` `f0755ac6`.
+//! and `ARTJ1/WLMouseHub` `3166992d`, `docs/PROTOCOL.md` (WL MOUSE HUB 1.0.47). Lamzu's app names the five buttons once, for all the
+//! mice it serves (12.3, its list `Q2`), not model by model. `WLmouse`'s data file `env-models.json` gives each of its 13 mice the
+//! same five (`KeyBindingSeq` `01;04;05;02;03`); it has no Lamzu mouse in it. The Thorn V2 of the 54H20, revision 2 (id 0040), has
+//! a sixth, the DPI button, changed on a real one by `ak4duy/lamzu-hub-linux` `f0755ac6`.
 
 use std::collections::VecDeque;
 use std::time::Duration;
