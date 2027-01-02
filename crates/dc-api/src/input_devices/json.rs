@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory,
-    KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
+    InputState, KeptCopy, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight,
+    KeyMemory, KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
     MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, MoreKeys, NEVER_FREED, Offer,
     SecondPress, SensitivityCurve, SensorMode, WheelMode, colour_word, curve_word, depth_does_word,
     effect_word, field_word, function_word, key_action_word, lamp_word, lift_word, lit_word,
@@ -117,6 +117,16 @@ fn whole(s: &InputSnapshot) -> Value {
         o.insert("settings".to_owned(), Value::Array(list));
         if let Some(notice) = s.settings_change_notice() {
             o.insert("settings_change_notice".to_owned(), json!(notice));
+        }
+        if let Some(kept) = settings.kept_copy {
+            let word = match kept {
+                KeptCopy::PutBack => "put-back",
+                KeptCopy::CutOff => "cut-off",
+                KeptCopy::CutOffUnknown => "cut-off-unknown",
+                KeptCopy::Damaged => "damaged",
+                KeptCopy::OthersChanged => "others-changed",
+            };
+            o.insert("kept_settings".to_owned(), json!(word));
         }
         if let Some(why) = settings.left_out {
             o.insert("left_out".to_owned(), json!(why));

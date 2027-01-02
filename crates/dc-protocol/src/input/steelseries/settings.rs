@@ -1099,6 +1099,7 @@ impl Dialog for Talk {
             stored: None,
             unstored: Vec::new(),
             stage_by_button: false,
+            by_hand_only: false,
         }
     }
 }

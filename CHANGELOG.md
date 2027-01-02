@@ -20,6 +20,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- AULA V9 and X9 mice, by cable or receiver: DPI stages, report rate, lift-off, sleep, debounce, motion sync and angle snapping. The old settings are saved first, every change is read back, and they can be put back. These mice keep all settings in one block, which each change writes whole. Nobody is known to have tried it on a real one.
 - Soundcore A30i, Life Note C and Life Q20+: batteries and settings as they report them; noise control can be changed on the A30i and the Life Q20+. Not checked on a real device.
 - Edifier earbuds from the maker's list that say what their taps and holds are: touch controls are shown and can be changed, in the app and `dcx`. Not checked on a real device.
 - Soundcore: the R50i VI is a model of its own now, and the R50i and P25i are recognised by the services they list. The A20i, P20i, P25i, R50i and R50i VI can change the touch tone, the equalizer presets and what a single, double and long press does; all but the A20i gaming mode, and the A20i a curve of your own. No source says which service the R50i VI opens, so it is tried by its name and changed only once its state names it. On a real R50i VI (firmware 18.46, Linux) the equalizer was changed and read back; touch tone and touch actions are not tried yet.

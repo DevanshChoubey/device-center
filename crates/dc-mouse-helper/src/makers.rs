@@ -250,6 +250,22 @@ mod tests {
         assert_eq!(why(&bluetooth), None);
     }
 
+    // An AULA mouse whose answer is zeros says the question back byte for byte: a piece of its settings, its model, or
+    // that it is not behind the receiver. The helper must hand that on.
+    #[test]
+    fn an_aula_answer_of_zeros_is_handed_on() {
+        let aula = mouse((0x320F, 0x22B8)).unwrap();
+        for start in [
+            &[4, 0, 0, 0x05, 16, 112][..],
+            &[4, 0, 0, 0x03, 10],
+            &[4, 0, 0, 0xAA, 24],
+        ] {
+            let mut report = start.to_vec();
+            report.resize(64, 0);
+            assert!(aula.is_answer(&report, &report), "{start:02x?}");
+        }
+    }
+
     #[test]
     fn a_report_of_another_protocol_does_not_fit() {
         let (first, second) = (mouse((0x373B, 0x101B)), mouse((0x373B, 0x1216)));

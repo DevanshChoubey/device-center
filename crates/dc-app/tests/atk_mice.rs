@@ -12,7 +12,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Colour, InputField, InputSetting, InputSnapshot, InputState, LiftOff, Limits,
+    Colour, InputField, InputSetting, InputSnapshot, InputState, KeptCopy, LiftOff, Limits,
+    WHOLE_BLOCK, WHOLE_BLOCK_TITLE, kept_file,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -181,6 +182,80 @@ fn a_mouse_that_does_not_tell_its_stage_marks_none_and_chooses_none() {
     rig.click("Change\u{2026}");
     rig.advance_ms(50);
     assert_eq!(fake.sets(), []);
+}
+
+#[test]
+fn each_state_of_the_kept_settings_offers_what_can_be_done_with_it() {
+    let all = [
+        (KeptCopy::PutBack, vec!["Put settings back"]),
+        (KeptCopy::CutOff, vec!["Put settings back", "Keep as it is"]),
+        (KeptCopy::CutOffUnknown, vec!["Keep as it is"]),
+        (KeptCopy::OthersChanged, vec!["Dismiss"]),
+        (KeptCopy::Damaged, vec!["Set the file aside"]),
+    ];
+    for (kept, buttons) in all {
+        let mut mouse = fixed();
+        mouse.settings.as_mut().unwrap().kept_copy = Some(kept);
+        let id = mouse.peripheral.id;
+        let (rig, _) = page(mouse.clone());
+        let mut said = format!("{} {}", kept.title(), kept.words());
+        if kept == KeptCopy::Damaged {
+            said = format!("{said} {}", kept_file(id));
+        }
+        shows("kept", &rig, &[said.as_str()]);
+        let labels = [
+            "Put settings back",
+            "Keep as it is",
+            "Set the file aside",
+            "Dismiss",
+        ];
+        for label in labels {
+            assert_eq!(rig.has(label), buttons.contains(&label), "{kept:?} {label}");
+        }
+        // One at a time: while the mouse is asked, nothing else is offered.
+        for label in buttons {
+            let (mut rig, fake) = page(mouse.clone());
+            rig.click(label);
+            rig.advance_ms(50);
+            let now = fake.0.lock().unwrap();
+            let back = label == "Put settings back";
+            let asked = (now.put_backs, now.keeps);
+            assert_eq!(asked, (usize::from(back), usize::from(!back)), "{kept:?}");
+        }
+    }
+    let (rig, _) = page(fixed());
+    assert!(!rig.has("Put settings back"));
+}
+
+#[test]
+fn a_keep_that_failed_says_so() {
+    let mut mouse = fixed();
+    mouse.settings.as_mut().unwrap().kept_copy = Some(KeptCopy::CutOff);
+    let (mut rig, fake) = page(mouse);
+    let reason = "Device Center could not move a file.";
+    fake.0.lock().unwrap().set_ends = Some(Err(dc_api::ApiError::Refused { reason }));
+    rig.click_and_step("Keep as it is");
+    rig.advance_ms(200);
+    let said = painted(&rig);
+    let text = "The saved copy was not set aside.";
+    assert!(
+        said.iter().any(|t| t.contains(text) && t.contains(reason)),
+        "{said:#?}"
+    );
+}
+
+// A mouse that takes all its settings in one block says so before anything is changed, and that nobody tried it.
+#[test]
+fn a_mouse_with_one_block_of_settings_says_so_before_the_first_change() {
+    let mut mouse = fixed();
+    mouse.settings.as_mut().unwrap().by_hand_only = true;
+    let (rig, _) = page(mouse);
+    let said = format!("{WHOLE_BLOCK_TITLE} {WHOLE_BLOCK}");
+    shows("before", &rig, &[said.as_str()]);
+    assert!(WHOLE_BLOCK.contains("whole block") && WHOLE_BLOCK.contains("Nobody is known"));
+    assert!(!rig.has("Put settings back"));
+    let (rig, _) = page(fixed());
+    assert!(!painted(&rig).iter().any(|t| t.contains(WHOLE_BLOCK_TITLE)));
 }
 
 /// One whose settings come with its keys (`atk-helper`).

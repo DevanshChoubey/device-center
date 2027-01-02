@@ -44,6 +44,8 @@ pub(super) fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
         light_traits: LightTraits::default(),
         left_out: None,
         stage_unknown: false,
+        by_hand_only: false,
+        kept_copy: None,
     });
     device
 }

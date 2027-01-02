@@ -32,6 +32,10 @@ const INP = (() => {
     inlogi: { name: "Logitech G502 X LIGHTSPEED", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 78, logi: true,
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
+    /* All its settings are one block, and it has one profile. */
+    inaula: { name: "AULA V9 Ultra", kind: "mouse", by: "cable", tone: "#3a9fd0", pct: 70, noNow: true, mm: { low: "1.0 mm", high: "2.0 mm" }, rates: ["125", "250", "500", "1000", "2000", "4000", "8000"], debounced: true,
+      dpi: { min: 100, max: 42000, step: 50, stages: 3, fixed: true }, zones: {}, effects: [], speeds: 0,
+      vals: { stages: "400,800,1600@2", lift: "low", straight: "off", sync: "off", debounce: "4", poll: "1000", sleep: "300", map: "-" } },
     inironclaw: { name: "Corsair Ironclaw RGB Wireless", kind: "mouse", by: "cable", tone: "#5b8def",
       zones: {}, vals: { active: "1", "bri.whole": "60", poll: "1000" } },
     ...OFFICE.devices,
@@ -365,8 +369,19 @@ const INP = (() => {
   };
 
   /* ---------- The page ---------- */
+  /* A mouse that takes all its settings in one block: the block from before can be written back. */
+  const BACK = "Put settings back", KEEP = "Keep as it is";
+  const KEPT = {
+    first: ["info", "Not tried on a real one.", "Nobody is known to have changed a setting on this mouse. Each change writes the whole block of its settings; the old block is saved first.", []],
+    back: ["info", "Your old settings are saved.", "They are from before the first change here. Nobody is known to have changed a setting on this mouse.", [BACK]],
+    cut: ["warn", "Writing was cut off.", "The mouse may hold only a part of the settings. It may also be another mouse of the same model as before; keeping it as it is then drops the notice for the other one. You can change settings again once you put the old ones back or keep them as they are.", [BACK, KEEP]],
+    unknown: ["warn", "Writing was cut off.", "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now; keeping it as it is then drops the notice for the other one. The old ones stay saved on this computer. You can change settings again once you keep them as they are.", [KEEP]],
+    others: ["warn", "Other settings changed too.", "The mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself.", ["Dismiss"]],
+    damaged: ["warn", "The saved copy cannot be read.", "You can change settings on this mouse again once you set it aside. It is not deleted: kept-settings/3f9c1a7e5b2d4c80a1f6e9d0b4c27a15.json", ["Set the file aside"]],
+  };
+
   const page = d => {
-    const x = X(d), w = word(d), out = b => hero(d) + banner(d) + b;
+    const x = X(d), w = word(d), kept = KEPT[fv("in.kept", "")], out = b => hero(d) + banner(d) + (kept ? `<div class="banner ${kept[0]}" role="status">${I.info}<span class="grow"><b>${kept[1]}</b> ${kept[2]}</span>${kept[3].map(b => `<button class="btn small">${b}</button>`).join("")}</div>` : "") + b;
     if (["inapex", "inapexpro"].includes(d.id) && fv("in.screen", "")) {
       const keys = [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true, go: "sub:in-map" })];
       if (x.deep) keys.push(row({ icon: ICO.depth, color: d.tone, title: "How deep each key must go", sub: "0.4 to 2.0 mm", link: true, go: "sub:in-depth" }));
@@ -380,7 +395,7 @@ const INP = (() => {
     if (d.id === "invia" && state(d.id) === "noaccess") return out(ACC.ways(d));
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
-    const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
+    const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: (x.rates || ["125", "500", "1000"]).map(v => [v, v]), words: v => `${v} a second`, ...o });
     if (d.id === "inironclaw") {
       const stages = ["1", "2", "3"];
       const stage = v => `stage ${v}`;
@@ -420,7 +435,7 @@ const INP = (() => {
     }
     if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...x.noNow ? [] : dpiRows(d, c), ...stagesRows(d, c), ...ATK.colourRows(d, x, c, { val, fto, status, stages, swatch: SWATCH })], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
-      ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
+      ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here"), ...(x.debounced ? kr({ type: "slider", key: "debounce", title: "Debounce", sub: "How long a button must be quiet before it counts again. Too short, and one press can click twice.", value: x.vals.debounce, min: 1, max: 10, words: v => `${v} ms` }) : [])])}
       ${UNB.movement(x, kr, fgrp)}${UNB.wheel(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
@@ -486,7 +501,7 @@ const INP = (() => {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
     "Mice and keyboards: what a key does": {
-      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)],
+      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)], "in-settings-first": ["One block of settings, before the first change", sc("inaula", { "in.kept": "first" })], "in-settings-kept": ["Old settings kept, to put back", sc("inaula", { "in.kept": "back" })], "in-settings-cut": ["Writing the settings was cut off", sc("inaula", { "in.kept": "cut" })], "in-settings-cut-unknown": ["Cut off, and it holds something else", sc("inaula", { "in.kept": "unknown" })], "in-settings-damaged": ["The saved copy cannot be read", sc("inaula", { "in.kept": "damaged" })], "in-settings-others": ["Other settings changed too", sc("inaula", { "in.kept": "others" })],
       "in-keys-reset": ["Put every original back", sc(F6, {}, { ...mp, dialog: "in-map" })], "in-keys-profile": ["A keyboard whose profile in use can be changed", sc(F6, { "in.profile": "2" }, mp)], "in-keys-unplugged": ["Keys: unplugged", sc(F6, { "in.state": "unplugged" }, mp)], "in-keys-none": ["Nothing changed yet", sc(F6, { [F6 + ".map"]: "-" }, mp)], "in-keys-fn": ["Fn stays Fn", sc(F6, { "in.key": "fn" }, mp)], "in-keys-fixed": ["A keyboard whose keys can't be changed", sc(F6, { "in.fixed": "1", [F6 + ".map"]: "-" }, mp)],
       "in-keys-reading": ["Keys not read yet", sc(F6, { "in.keys": "reading" }, mp)], "in-keys-error": ["Keys not readable", sc(F6, { "in.keys": "error" }, mp)],
       "in-keys-older": ["An older copy: which one is the original?", sc(F6, { "in.older": "1", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-older-two": ["Two older copies", sc(F6, { "in.older": "2", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-layers": ["Several layers, places not known", sc("invia", {}, mp)],

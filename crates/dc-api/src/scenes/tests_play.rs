@@ -50,6 +50,7 @@ fn place(id: DeviceId, reach: Reach, name: &str, items: &[Item]) -> Place {
     });
     Place {
         stage_unknown: false,
+        by_hand_only: false,
         id,
         reach,
         model: None,

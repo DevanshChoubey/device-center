@@ -199,6 +199,8 @@ impl Shown {
                 light_traits: LightTraits::default(),
                 left_out: None,
                 stage_unknown: false,
+                by_hand_only: false,
+                kept_copy: None,
             }),
         };
         Some(Self {
