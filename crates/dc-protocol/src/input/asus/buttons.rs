@@ -18,7 +18,7 @@ use dc_core::input_keys::{
     MouseFunction, OtherAction,
 };
 
-use super::super::clicks::takes_the_right_click;
+use super::super::clicks::{ordered, takes_the_right_click};
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
@@ -56,8 +56,8 @@ const PLACES: [(u8, &str); 8] = [
 /// The last place: wheel down. It is never turned off, so that a reply that was only partly filled, which ends in zeros, is not
 /// taken for buttons that are off.
 const LAST: u8 = COUNT - 1;
-/// The places a finger can press for a click.
-const PRESSED: std::ops::Range<u8> = 0..6;
+/// The places a hand can click: the two main ones, the wheel pressed and the two at the side. The DPI button is under some mice.
+const CLICKS: std::ops::Range<u8> = 0..5;
 /// The places that are written.
 const WRITABLE: std::ops::Range<u8> = 2..8;
 const COUNT: u8 = 8;
@@ -241,10 +241,18 @@ fn read_only(key: &RawKey) -> Option<&'static str> {
     }
 }
 
+/// What a button does where a hand can click it: the two main ones, the wheel pressed and the two at the side. A click anywhere else does not count as one.
+fn usable(key: &RawKey) -> KeyAction {
+    if CLICKS.contains(&key.position) {
+        decode(key.block)
+    } else {
+        KeyAction::Off
+    }
+}
+
 fn has_left(keys: &[RawKey]) -> bool {
     let left = KeyAction::Mouse(MouseButton::Left);
-    let pressed = keys.iter().filter(|k| PRESSED.contains(&k.position));
-    pressed.into_iter().any(|k| decode(k.block) == left)
+    keys.iter().any(|k| usable(k) == left)
 }
 
 /// Whether these are all the buttons of such a mouse, with a left click.
@@ -281,7 +289,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
             add(&mut left_out, key.position);
         }
     }
-    writes.sort_by_key(|k| decode(k.block) != KeyAction::Mouse(MouseButton::Left));
+    let writes = ordered(current, writes, usable);
     RestorePlan {
         writes,
         depths: Vec::new(),
@@ -618,7 +626,7 @@ impl Buttons {
                 return Err(NotChanged::LeftClick);
             }
         }
-        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+        if takes_the_right_click(&reading.raw, &self.asked, usable) {
             return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {

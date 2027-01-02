@@ -166,9 +166,9 @@ fn the_only_right_click_stays_wherever_it_sits() {
 }
 
 #[test]
-fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
     let reading = read_keys(&mut mouse(), O3);
-    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 2, 7], |block, _| block);
+    crate::input::clicks::tests::clicks_at_every_cut(&reading, [0, 1, 2, 7, 8], |block, _| block);
 }
 
 #[test]
@@ -176,4 +176,17 @@ fn what_a_button_refuses_has_no_chip() {
     let reading = read_keys(&mut mouse(), O3);
     let refused = crate::input::clicks::refused::of(model(O3), &reading, 8);
     assert_eq!(refused, ["modifiers alone"]);
+}
+
+#[test]
+fn a_right_click_on_the_dpi_button_does_not_count() {
+    let mut mouse = mouse();
+    mouse.buttons.insert(0x01, bytes("01 00 02 00 00"));
+    mouse.buttons.insert(0x07, bytes("01 00 01 00 00"));
+    mouse.buttons.insert(0x13, bytes("01 00 01 00 00"));
+    let mut backup = keys::back_up(&read_keys(&mut mouse, O3)).unwrap();
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 7, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, Vec::<Vec<u8>>::new());
 }

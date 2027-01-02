@@ -439,3 +439,15 @@ fn what_a_button_refuses_has_no_chip() {
     let refused = crate::input::clicks::refused::of(known_model(0x1880), &reading, 3);
     assert_eq!(refused, Vec::<String>::new());
 }
+
+#[test]
+fn a_right_click_on_the_dpi_button_does_not_count() {
+    let mut mouse = Mouse::new(0x1880);
+    mouse.fields[1] = [3, 0, 0, 0, 0];
+    mouse.fields[3] = [2, 0, 0, 0, 0];
+    mouse.fields[5] = [2, 0, 0, 0, 0];
+    let mut backup = back_up(&mouse.read()).unwrap();
+    let outcome = mouse.change(&mut backup, 3, KeyChange::Off).unwrap();
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.written.len(), 0);
+}

@@ -21,7 +21,7 @@ use dc_core::input_keys::{
     MouseFunction, OtherAction,
 };
 
-use super::super::clicks::takes_the_right_click;
+use super::super::clicks::{ordered, takes_the_right_click};
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO, RawKey,
     RestorePlan,
@@ -304,9 +304,18 @@ fn read_only(key: &RawKey) -> Option<&'static str> {
     }
 }
 
+/// What a button does where a hand can click it: not the DPI buttons or the one at the bottom. A click anywhere else does not count as one.
+fn usable(key: &RawKey) -> KeyAction {
+    if ![DPI_UP, DPI_DOWN, BOTTOM].contains(&key.position) {
+        decode(key.block)
+    } else {
+        KeyAction::Off
+    }
+}
+
 fn has_left(keys: &[RawKey]) -> bool {
     let left = KeyAction::Mouse(MouseButton::Left);
-    keys.iter().any(|k| decode(k.block) == left)
+    keys.iter().any(|k| usable(k) == left)
 }
 
 /// Whether these are all the buttons of such a mouse, with a left click.
@@ -338,7 +347,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
             add(&mut left_out, key.position);
         }
     }
-    writes.sort_by_key(|k| decode(k.block) != KeyAction::Mouse(MouseButton::Left));
+    let writes = ordered(current, writes, usable);
     RestorePlan {
         writes,
         depths: Vec::new(),
@@ -649,7 +658,7 @@ impl Buttons {
                 return Err(NotChanged::LeftClick);
             }
         }
-        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+        if takes_the_right_click(&reading.raw, &self.asked, usable) {
             return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {

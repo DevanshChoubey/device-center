@@ -959,3 +959,18 @@ fn what_a_button_refuses_has_no_chip() {
     let refused = crate::input::clicks::refused::of(model(), &reading, 4);
     assert_eq!(refused, Vec::<String>::new());
 }
+
+#[test]
+fn a_right_click_on_a_button_behind_the_fifth_does_not_count() {
+    let mut mouse = Mouse::default();
+    let shape = mouse.shape();
+    mouse.put(|sector| {
+        shape.set_binding(sector, 0, 2, [0x80, 1, 0, 4]);
+        shape.set_binding(sector, 0, 3, [0x80, 1, 0, 2]);
+        shape.set_binding(sector, 0, 6, [0x80, 1, 0, 2]);
+    });
+    let mut copy = copy_of(&mut mouse);
+    let outcome = change(&mut mouse, &mut copy, 3, KeyChange::Off);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.stored, 0);
+}

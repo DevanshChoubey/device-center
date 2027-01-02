@@ -321,9 +321,9 @@ fn the_only_right_click_stays_wherever_it_sits() {
 }
 
 #[test]
-fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
     let reading = read_keys(&mut mouse());
-    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
+    crate::input::clicks::tests::clicks_at_every_cut(&reading, [0, 1, 2, 3, 4], |block, _| block);
 }
 
 /// A reply that was filled with zeros only in part ends in zeros. No button is ever turned off on the last place, wheel down, so that
@@ -381,4 +381,26 @@ fn what_a_button_refuses_has_no_chip() {
             "Off"
         ]
     );
+}
+
+/// Neither a step of the wheel nor the DPI button is a click that a hand can make.
+#[test]
+fn a_click_on_the_wheel_or_the_dpi_button_does_not_count() {
+    for (map, why) in [
+        (
+            "12 05 00 00 f0 01 f2 01 f2 01 f1 01 e5 01 f1 01 f1 01 e9 01",
+            NotChanged::RightClick,
+        ),
+        (
+            "12 05 00 00 f2 01 f1 01 f2 01 f0 01 e5 01 f0 01 f0 01 e9 01",
+            NotChanged::LeftClick,
+        ),
+    ] {
+        let mut mouse = Mouse::new(3, &[PAIRED, PROFILE, map]);
+        let mut backup = copy(&mut mouse);
+        let to = KeyChange::Mouse(MouseButton::Middle);
+        let outcome = change(&mut mouse, &mut backup, 3, to);
+        assert_eq!(outcome, KeyOutcome::Refused(why));
+        assert_eq!(mouse.changes, NOTHING);
+    }
 }
