@@ -23,7 +23,7 @@ pub(crate) enum HuaweiChange {
         /// The level.
         level: Level,
     },
-    /// The touch controls of the FreeBuds Studio: on, or locked.
+    /// The touch controls of the headphones: on, or locked.
     TouchControls {
         /// On, or off to lock them.
         state: OnOff,

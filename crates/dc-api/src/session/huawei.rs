@@ -800,17 +800,8 @@ impl Session {
         })
     }
 
-    /// The bytes of the change, or `None` when the device reported the value on this link already.
-    fn begin(&mut self, setting: Setting) -> Result<Option<(HuaweiSetting, Vec<u8>)>, ApiError> {
-        let setting = own(setting, self.model)?;
-        let feature = setting.feature();
-        if let Some(reason) = crate::huawei::refuses(self.model, feature) {
-            return Err(ApiError::Refused { reason });
-        }
-        self.same_model(feature)?;
-        if self.write.is_some() {
-            return Err(ApiError::WritePending);
-        }
+    /// Why the earbuds do not list what is asked for, where they say what they take.
+    fn offers_value(&self, setting: HuaweiSetting) -> Result<(), ApiError> {
         if let HuaweiSetting::Equalizer(preset) = setting
             && !self.offers(preset)
         {
@@ -828,6 +819,21 @@ impl Session {
         if let HuaweiSetting::Gesture(slot, action) = setting {
             self.offers_gesture(slot, action)?;
         }
+        Ok(())
+    }
+
+    /// The bytes of the change, or `None` when the device reported the value on this link already.
+    fn begin(&mut self, setting: Setting) -> Result<Option<(HuaweiSetting, Vec<u8>)>, ApiError> {
+        let setting = own(setting, self.model)?;
+        let feature = setting.feature();
+        if let Some(reason) = crate::huawei::refuses(self.model, feature) {
+            return Err(ApiError::Refused { reason });
+        }
+        self.same_model(feature)?;
+        if self.write.is_some() {
+            return Err(ApiError::WritePending);
+        }
+        self.offers_value(setting)?;
         let held = self
             .state
             .borrow()

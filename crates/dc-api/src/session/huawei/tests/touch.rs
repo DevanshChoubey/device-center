@@ -1,4 +1,4 @@
-//! The touch controls of the FreeBuds Studio: on or locked.
+//! The touch controls of the `FreeBuds` Studio: on or locked.
 //!
 //! provenance: derived-upstream, PairFree 67877f47 docs/huawei/PROTOCOL.md L123 and `HuaweiTalk.kt` (the reading of AI Life
 //! 11.0.2.305); the frames are assembled from its tags and values, none was captured.
@@ -13,7 +13,11 @@ const NAME: &str = "HUAWEI FreeBuds Studio";
 /// A frame whose body `made` cannot build: these bytes as they are.
 fn made_raw(direction: &str, command: u16, body: &[u8]) -> String {
     let mut raw = vec![0x5a];
-    raw.extend(u16::try_from(body.len() + 3).unwrap().to_be_bytes());
+    raw.extend(
+        u16::try_from(body.len().saturating_add(3))
+            .unwrap()
+            .to_be_bytes(),
+    );
     raw.push(0);
     raw.extend(command.to_be_bytes());
     raw.extend(body);

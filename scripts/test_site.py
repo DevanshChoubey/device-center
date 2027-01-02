@@ -66,7 +66,7 @@ class Models(Copy):
             ("Edifier", "X5 Pro", "change"), ("Apple", "AirPods Max 2", "change"),
             ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
             ("Redmi", "Buds 4 Active", "change"), ("Redmi", "Buds 3", "shown"), ("Redmi", "Buds 6 Play", "change"),
-            ("Huawei", "FreeBuds SE", "change"), ("Huawei", "FreeBuds Studio", "shown"),
+            ("Huawei", "FreeBuds SE", "change"), ("Huawei", "FreeBuds Studio", "change"),
             ("Huawei", "FreeLace", "name"), ("CMF", "Clip Pro", "change"), ("Nothing", "Ear (open)", "change"),
             ("Razer", "Naga Epic Chroma", "shown"), ("Razer", "Basilisk V3 Pro", "tried"),
             ("SteelSeries", "Prime Wireless", "shown"), ("SteelSeries", "Rival Pro", "change"),

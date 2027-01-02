@@ -91,11 +91,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 
     k.group("Gestures");
     if has(Feature::TouchControls) {
-        k.switch("Touch controls", &r.touch_controls, |on| {
-            Setting::Huawei(HuaweiSetting::TouchControls(on))
-        })
-        .sub("Off locks them: a touch on the headphones does nothing")
-        .read_only(refuses(model, Feature::TouchControls));
+        touch_controls(&mut k, model, r);
     }
     if has(Feature::DoubleTap) {
         gestures(&mut k, model, r);
@@ -195,6 +191,15 @@ fn gestures(k: &mut Kit<'_>, model: &HuaweiModel, r: &HuaweiReadings) {
     )
     .locked(no_way_back(model, Feature::HoldModes, r).map(plain))
     .read_only(refuses(model, Feature::HoldModes));
+}
+
+/// The switch that locks the touch controls.
+fn touch_controls(k: &mut Kit<'_>, model: &HuaweiModel, r: &HuaweiReadings) {
+    k.switch("Touch controls", &r.touch_controls, |on| {
+        Setting::Huawei(HuaweiSetting::TouchControls(on))
+    })
+    .sub("Off locks them: a touch on the headphones does nothing")
+    .read_only(refuses(model, Feature::TouchControls));
 }
 
 /// dc-api's words, with the app's name as the app writes it.
