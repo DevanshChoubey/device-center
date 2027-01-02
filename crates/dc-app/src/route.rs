@@ -54,6 +54,12 @@ pub enum InputSub {
     Jobs,
     /// The ready sets for games, or one of them.
     Ready(Option<ReadySet>),
+    /// The buttons of a mouse that do actions while the app runs.
+    AppButtons,
+    /// One of those buttons, by its number.
+    AppButton(u16),
+    /// Lights that follow the screen, the sound or a sequence.
+    FollowLights,
     /// The macros that a mouse stores.
     Macros,
     /// One of them.

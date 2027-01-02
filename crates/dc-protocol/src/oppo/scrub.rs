@@ -20,6 +20,7 @@
 //!   fixed;
 //! - the custom equalizer list `0x8122` keeps its structure and only its preset names become `*`;
 //!   a list the decoder does not take becomes all `ff`, never a list of no preset;
+//! - the change of a saved curve `0x0418` keeps its structure and only the preset's name becomes `*`;
 //! - the dual connection device list (`0x8112`, and push `0x0204` code `06`) keeps its structure:
 //!   each address becomes the placeholder `02:00:00:00:00:01` and each name `*`. A list the
 //!   decoder does not take becomes all `ff` after the reply's status or the push's code, never a
@@ -63,13 +64,15 @@ const KNOWN: [u16; 34] = [
     0x810D, 0x810F, 0x8124, 0x812C, 0x8205, 0x0200, 0x0201, 0x012F, 0x8200, 0x8201,
 ];
 /// The responses to the SETs we send: they carry a status, not data.
-const ACKS: [u16; 6] = [0x8400, 0x8401, 0x8403, 0x8404, 0x8406, 0x841B];
+const ACKS: [u16; 7] = [0x8400, 0x8401, 0x8403, 0x8404, 0x8406, 0x8418, 0x841B];
 /// Push commands without an event code.
 const PUSHES: [u16; 3] = [0x0503, 0x0504, 0x0508];
 /// The firmware version reply.
 const VERSION_REPLY: u16 = 0x8105;
 /// The custom equalizer list reply: preset names are the user's own.
 const CUSTOM_EQ_LIST: u16 = 0x8122;
+/// The change of a saved curve: it carries the preset's name.
+const CUSTOM_EQ_SET: u16 = 0x0418;
 /// The dual connection device list reply: the other devices' addresses and names.
 const HOSTS_REPLY: u16 = 0x8112;
 /// The event push; its first payload byte is the event code.
@@ -97,6 +100,8 @@ enum Policy {
     Unknown,
     /// The custom equalizer list: only the names are masked (see [`custom_list`]).
     CustomEqList,
+    /// The change of a saved curve: only its name is masked (see [`curve_change`]).
+    CustomEqSet,
     /// The dual connection device list: only the addresses and names are masked (see
     /// [`host_list`]); `push` for the event push, whose first byte is its code.
     HostList {
@@ -123,6 +128,8 @@ fn policy(frame: &Frame) -> Policy {
         Policy::Version
     } else if command == CUSTOM_EQ_LIST {
         Policy::CustomEqList
+    } else if command == CUSTOM_EQ_SET {
+        Policy::CustomEqSet
     } else if command == HOSTS_REPLY {
         Policy::HostList { push: false }
     } else if event == Some(&HOSTS_EVENT) {
@@ -166,6 +173,18 @@ fn custom_list(payload: &mut [u8]) -> u32 {
         }
     }
     changed
+}
+
+/// The change of a saved curve (`0x0418`): the name becomes `*` and everything else stays. A
+/// payload whose name cannot be placed becomes all zeros. 1 if that changed anything, else 0.
+fn curve_change(payload: &mut [u8]) -> u32 {
+    let end = payload
+        .get(4)
+        .map(|len| usize::from(*len).saturating_add(5));
+    match end.and_then(|end| payload.get_mut(5..end)) {
+        Some(name) => fill(name, NAME_MASK),
+        None => fill(payload, 0),
+    }
 }
 
 /// The dual connection device list (`0x8112`, or the push with code `06`): each address becomes the
@@ -387,6 +406,7 @@ impl OppoScrubber {
             Policy::Known => self.mask_patterns(&mut payload),
             Policy::Unknown => fill(&mut payload, 0),
             Policy::CustomEqList => custom_list(&mut payload),
+            Policy::CustomEqSet => curve_change(&mut payload),
             Policy::HostList { push } => host_list(&mut payload, push),
             Policy::ConnectedDevices => payload.get_mut(1..).map_or(0, |rest| fill(rest, 0)),
             Policy::Diagnostic { lead } => {

@@ -50,12 +50,21 @@ pub(crate) fn read(path: &Path, limit: usize) -> io::Result<Option<Vec<u8>>> {
 /// Puts `text` in the place of the file `name` in `dir`: whole to a new file, then over the old one, so a crash leaves one of
 /// the two.
 pub(crate) fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    put_in_place(dir, name, text, true)
+}
+
+/// The same without waiting for the disk: after a power cut the file can be gone or empty.
+pub(crate) fn replace_unsynced(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    put_in_place(dir, name, text, false)
+}
+
+fn put_in_place(dir: &Path, name: &str, text: &str, sync: bool) -> io::Result<()> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     fs::create_dir_all(dir)?;
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let temp = dir.join(format!("{name}.{}.{number}.tmp", std::process::id()));
-    let written =
-        write(&temp, text, true).and_then(|()| patiently(|| fs::rename(&temp, dir.join(name))));
+    let written = write(&temp, text, true, sync)
+        .and_then(|()| patiently(|| fs::rename(&temp, dir.join(name))));
     written.inspect_err(|_| {
         let _ = fs::remove_file(&temp);
     })
@@ -63,7 +72,7 @@ pub(crate) fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
 
 /// Writes a new file, never over one that is there ([`ErrorKind::AlreadyExists`]).
 pub(crate) fn write_new(path: &Path, text: &str) -> io::Result<()> {
-    write(path, text, false)
+    write(path, text, false, true)
 }
 
 /// Writes a new file into `folder`, under a name with the day in it, and never over another one. Its name.
@@ -88,7 +97,7 @@ pub(crate) fn write_with_day(
     Err(ErrorKind::AlreadyExists.into())
 }
 
-fn write(path: &Path, text: &str, over: bool) -> io::Result<()> {
+fn write(path: &Path, text: &str, over: bool, sync: bool) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true);
     if over {
@@ -103,7 +112,10 @@ fn write(path: &Path, text: &str, over: bool) -> io::Result<()> {
     }
     let mut file = options.open(path)?;
     file.write_all(text.as_bytes())?;
-    file.sync_all()
+    if sync {
+        file.sync_all()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

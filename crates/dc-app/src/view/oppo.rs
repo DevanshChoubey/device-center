@@ -1412,6 +1412,7 @@ fn switch_control(
 }
 
 mod bass;
+pub mod curve;
 pub mod extras;
 pub mod find;
 pub mod sections;

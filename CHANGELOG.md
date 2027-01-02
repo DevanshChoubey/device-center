@@ -11,11 +11,24 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Linux: Add a device and `dcx scan` missed devices that the system's own Bluetooth list showed. Devices heard over Bluetooth Low Energy are now listed, devices without a name are counted in one line, and everything already paired with the computer has its own group with its state, also devices Device Center has no controls for. The page says how to put a device in pairing mode. An audio device heard over Low Energy only cannot be paired yet, and the page says so. Not checked on a real computer.
 - Soundcore: a change could be called "did not confirm" although the earbuds took it, because they were asked only once, right after it. A state that still has the old value is now asked for again for up to 5 seconds; the change itself is never sent twice.
 - "Check my device" shows Soundcore equalizer changes and states whole, with the serial number hidden.
+- Quitting from the tray with no window open now puts back what a game or a dark screen changed.
+- A mouse can no longer lose its last right click: Razer, Logitech, MCHOSE, SteelSeries and ATK mice now refuse a button change that would take it, as they did for the left click. Putting buttons back keeps both clicks after each step wherever that is possible, also when it is cut off.
+- The page of the buttons no longer offers an action that the mouse then refuses.
+- The older Lamzu Thorn V2 was named as tried on a real one; the tried one is the 54H20 revision 2.
 
 ### Added
 
 - Soundcore: the R50i VI is a model of its own now, and the R50i and P25i are recognised by the services they list. The A20i, P20i, P25i, R50i and R50i VI can change the touch tone, the equalizer presets and what a single, double and long press does; all but the A20i gaming mode, and the A20i a curve of your own. No source says which service the R50i VI opens, so it is tried by its name and changed only once its state names it. On a real R50i VI (firmware 18.46, Linux) the equalizer was changed and read back; touch tone and touch actions are not tried yet.
 - Soundcore: an R50i or R50i VI that lists Fast Pair is asked for its state first, and read over Fast Pair as before when that does not name it. A service that says nothing is left for the serial port, and the state's serial number picks the model where two share a service (an R50i VI may have the A20i's). With one earbud in use the page says that the touch controls shown are those for one earbud alone. A state of an unknown length is said to be so and nothing is changed; `dcx --trace-frames` shows its first 88 bytes with the serial number hidden, so that it can be reported. Only the R50i VI was read on a real pair.
+- Logitech mice that can hand their buttons over: give a button, or holding it and moving the mouse, an action or several actions in order, also different ones per program. It works while Device Center runs; when it closes, the buttons do their normal job again. Linux and Windows. Not checked on a real device.
+- Lights can follow the sound (Linux), the screen (Linux with X11, and Windows) or colours of your own. Only on devices known not to store the change: the Razer Basilisk V3, V3 Pro and V3 Pro 35K, keyboards with VIA, and Logitech devices that say so. The light from before comes back when it stops. Only how loud it is and the screen's average colour are used; nothing is kept. Not checked on a real device.
+- Your own equalizer on many more earbuds, with "Put back" where the earbuds can be asked for their curve; the old curve is written to the computer first:
+  - OnePlus, OPPO and realme (66 models): change a curve that is already saved on the earbuds. Device Center never adds or deletes one, and the other curves must come back unchanged.
+  - TOZO (37 models), 1MORE (17) and Motorola (8): the curve is read right before and after each change.
+  - SOUNDPEATS, TRUEFREE and EarFun: a curve can be sent. The earbuds cannot be asked for it, so the page does not claim that it arrived.
+  Hardly any of this was tried by anyone; the page of each says so. Not checked on a real device.
+- What the buttons of more gaming mice do: ASUS ROG and TUF (17 mice), Lamzu and WLmouse (40), the first Lamzu Atlantis and Pulsar (21), Rapoo (61), Glorious Model O 3 and D 3, and by cable AULA V9 and X9. The buttons as they were are kept first and can be put back; the main left and right button are never changed. On most models nobody is known to have tried it, and the page says so. Not checked on a real device.
+- The profile in use can be chosen on the first Lamzu Atlantis, on Pulsar mice and on three ATK and VXE mice (A9 Ultimate, MAD R+, VXE R1 Pro). Not checked on a real device.
 
 ### Changed
 

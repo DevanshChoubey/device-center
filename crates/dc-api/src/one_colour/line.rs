@@ -264,6 +264,7 @@ pub(super) fn ended(error: &ApiError, gone: bool) -> End {
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
         | ApiError::ChangedMore { .. }
+        | ApiError::SentInPart
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

@@ -232,6 +232,7 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         What::Noise
         | What::Cancelling
         | What::Ambient
+        | What::Curve
         | What::GameMode
         | What::MovieMode
         | What::SpatialAudio

@@ -537,6 +537,7 @@ fn refusal(e: &ApiError) -> (&'static str, &'static str) {
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
         | ApiError::ChangedMore { .. }
+        | ApiError::SentInPart
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

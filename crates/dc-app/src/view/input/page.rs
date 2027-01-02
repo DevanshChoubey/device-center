@@ -5,6 +5,7 @@ use dc_api::input_devices::{
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
     LockKey, More, MoreForm, Offer, SensitivityCurve, SensorMode, WheelMode, rotations,
 };
+use dc_api::peripherals::Kind;
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
@@ -119,6 +120,7 @@ pub fn page(
     let rows = Rows {
         settings,
         open: open_rows(s, keys_read),
+        follow_row: follow_row(s),
         ask,
         name: name(s),
         word: it,
@@ -202,6 +204,30 @@ fn profile_in_use(settings: &InputSettings) -> Option<u16> {
     Some(u16::from(*number).saturating_add(1))
 }
 
+/// Whether the buttons of `s` can be given to actions while the app runs: a Logitech mouse that is on.
+#[must_use]
+pub fn has_app_buttons(s: &InputSnapshot) -> bool {
+    is_app_mouse(s) && s.state == InputState::On
+}
+
+/// Whether `s` is a Logitech mouse, which has a page of its buttons also while it is away.
+#[must_use]
+pub fn is_app_mouse(s: &InputSnapshot) -> bool {
+    s.ids.0 == 0x046D && s.peripheral.kind == Kind::Mouse
+}
+
+/// The row to the page of the lights that follow, in the Lighting group of a device that can.
+fn follow_row(s: &InputSnapshot) -> Vec<InputRow> {
+    let can = dc_api::live_lights::can_follow(s);
+    can.then(|| InputRow::Open {
+        title: crate::screens::live_lights::HEAD.to_owned(),
+        sub: crate::screens::live_lights::ROW_SUB.to_owned(),
+        page: InputSub::FollowLights,
+    })
+    .into_iter()
+    .collect()
+}
+
 /// The rows that lead to the pages about keys.
 fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let row = |title: &str, sub, page| InputRow::Open {
@@ -223,7 +249,18 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let jobs = keys::jobs_sub(s).map(|sub| row(JOBS_ROW, sub, InputSub::Jobs));
     let macros = super::macros::row_sub(s).filter(|_| keys.is_some());
     let macros = macros.map(|sub| row(super::macros::HEAD, sub, InputSub::Macros));
+    let buttons = has_app_buttons(s).then(|| {
+        let sub = "What a button does while Device Center runs".to_owned();
+        // A mouse with stored buttons has a row "Buttons" already.
+        let title = if keys.is_some() {
+            crate::screens::mouse_buttons::HEAD
+        } else {
+            "Buttons"
+        };
+        row(title, sub, InputSub::AppButtons)
+    });
     keys.into_iter()
+        .chain(buttons)
         .chain(macros)
         .chain(depths)
         .chain(jobs)
@@ -363,6 +400,8 @@ struct Rows<'a> {
     settings: &'a InputSettings,
     /// What leads to the pages about keys.
     open: Vec<InputRow>,
+    /// The row to the lights that follow, for a device whose light can.
+    follow_row: Vec<InputRow>,
     ask: Ask<'a>,
     name: String,
     word: &'static str,
@@ -593,7 +632,7 @@ impl Rows<'_> {
                 all(&WHEEL),
                 lost(|f| f == InputField::ScrollReversed),
             ),
-            ("Lighting", self.lights(), lost(is_light)),
+            ("Lighting", self.lighting(), lost(is_light)),
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
@@ -1312,6 +1351,11 @@ impl Rows<'_> {
     }
 
     // ---- The lights
+
+    /// The lights, and the way to the page of those that follow.
+    fn lighting(&self) -> Vec<InputRow> {
+        [self.lights(), self.follow_row.clone()].concat()
+    }
 
     fn lights(&self) -> Vec<InputRow> {
         let mut zones: Vec<LightZone> = Vec::new();

@@ -179,3 +179,22 @@ fn debug_prints_no_preset_name() {
     let pretty = format!("{:#?}", custom1());
     assert!(!pretty.contains("Custom1"), "{pretty}");
 }
+
+#[test]
+fn a_change_keeps_everything_but_the_gains() {
+    let preset = custom1();
+    let gains: Vec<i8> = preset.bands.iter().map(|_| -1).collect();
+    let payload = change_payload(&preset, &gains).unwrap();
+    // Read back as the list would show it, the action byte aside.
+    let mut bytes = vec![1, u8::from(preset.selected)];
+    bytes.extend_from_slice(&payload[1..]);
+    let mut wanted = preset.clone();
+    for band in &mut wanted.bands {
+        band.gain = -1;
+    }
+    assert_eq!(presets(0x8122, &bytes).unwrap(), [wanted]);
+    assert_eq!(change_payload(&preset, &gains[1..]), None);
+    let mut unnameable = preset;
+    unnameable.name = String::from("a\u{FFFD}");
+    assert_eq!(change_payload(&unnameable, &gains), None);
+}

@@ -1,5 +1,5 @@
 //! The hearing profile switch and the custom equalizer list: read at the end of the init, the
-//! switch changed only on a row whose owner line names it, no curve ever written.
+//! switch changed only on a row whose owner line names it. The change of a curve: `curve`.
 //!
 //! The switch read `010D 01 0B` and write `0403 0B <01|00>` are derived-private: PN-OPPO-372 (id
 //! `0B` also realme-buds-control protocol.py L79, `PairFree` PROTOCOL.md L201); the list read `0122`
@@ -7,14 +7,14 @@
 //! The bitmaps are captures used for the bits they carry (see `nord3`); every reply is synthetic,
 //! laid out by hand from those notes.
 
-use dc_protocol::oppo::guard::{CAPS_NOT_READ, NO_SWITCH_SET, NOT_CONFIRMED};
+use dc_protocol::oppo::guard::{CAPS_NOT_READ, NO_SWITCH_SET};
 use dc_protocol::oppo::models::Feature;
 
 use super::nord3::{AIR7_PRO_BITMAP, nord3_with};
 use super::*;
 use crate::oppo::{
-    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, CUSTOM_EQ_NOT_NAMED, CustomBand, CustomCurve,
-    CustomPreset, OppoSetting,
+    CUSTOM_EQ_BANDS_NOT_KNOWN, CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, CustomBand,
+    CustomCurve, CustomPreset, OppoSetting,
 };
 
 fn oppo(s: &DeviceSnapshot) -> &crate::oppo::OppoReadings {
@@ -268,9 +268,10 @@ async fn the_hearing_profile_is_refused_where_the_link_does_not_list_it() {
     }
 }
 
-// A custom curve is never written. Before saying so, what can be checked is: the model has custom
-// curves, a list was read on this link, the preset is in it, the band count is the preset's, each
-// gain is in the preset's range. No byte goes out in any case.
+// What the list shown already rules out sends no byte: a model without custom curves, no list read on
+// this link, a preset not in it, another band count, a gain outside the preset's range, and a curve
+// with other bands than its model has (the list here has two). The changes that are sent are in
+// `curve`.
 #[tokio::test(start_paused = true)]
 async fn a_custom_curve_is_refused_before_any_byte() {
     let curve =
@@ -281,7 +282,7 @@ async fn a_custom_curve_is_refused_before_any_byte() {
             listed.clone(),
             curve(4, &[-6, 6]),
             ApiError::NotSupported {
-                reason: CUSTOM_EQ_NOT_NAMED,
+                reason: CUSTOM_EQ_BANDS_NOT_KNOWN,
             },
         ),
         (
@@ -330,7 +331,8 @@ async fn a_custom_curve_is_refused_before_any_byte() {
         ));
         no_byte_sent(h).await;
     }
-    // A model without custom curves (the Buds Wireless 3), and an unconfirmed one (the Buds Ace 3).
+    // A model without custom curves (the Buds Wireless 3), and an unconfirmed one (the Buds Ace 3),
+    // where the maker's own list opens the change and the same checks decide.
     let (h, outcome, _) = write_text(WIRELESS3, curve(4, &[0])).await;
     assert!(
         matches!(
@@ -349,7 +351,7 @@ async fn a_custom_curve_is_refused_before_any_byte() {
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {
-            reason: NOT_CONFIRMED
+            reason: CUSTOM_EQ_BANDS_NOT_KNOWN
         })
     );
     no_byte_sent(h).await;
