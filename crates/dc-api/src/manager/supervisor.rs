@@ -324,7 +324,7 @@ impl SessionKind {
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
             Self::Pixel { model } => run_pixel(link, model, clock, state, commands).await,
             Self::Nothing { by_name, .. } => {
-                run_nothing(link, *by_name, clock, state, commands).await
+                run_nothing(link, *by_name, clock, state, commands, given.curves).await
             }
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await

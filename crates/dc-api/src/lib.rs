@@ -135,6 +135,9 @@ pub mod xiaomi;
 
 use std::time::Duration;
 
+/// What is said beside a power-off timer whose sources do not say when its time runs (Edifier, CMF Headphone Pro).
+pub const POWER_OFF_WHILE_PLAYING: &str = "We do not know if it also turns off while music plays.";
+
 /// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
 /// front end uses it as the deadline of "the first read is in flight": past it, a reading still
 /// not read is awaited only while [`DeviceSnapshot::awaiting_first_read`] says so.

@@ -92,7 +92,8 @@ const fn read_today(name: &'static str, url: &'static str) -> Source {
     }
 }
 /// What a write of the P30i family's block carries back beside what it changes: the transparency option, 0 to 2, and the sixth
-/// byte, 0 or 1.
+/// byte, 0 or 1. An unset `ff` there goes back as 0 (`ModesFormat::unset_as_zero`), as the app writes it: it reads the byte as
+/// on when it is 1 and writes 1 or 0 (PairFree 67877f47 `docs/soundcore/PROTOCOL.md` L721-L722).
 const A3958_CARRIED: &[Carried] = &[
     Carried {
         at: 2,
@@ -100,7 +101,7 @@ const A3958_CARRIED: &[Carried] = &[
     },
     Carried {
         at: 5,
-        known: &[(0, 1)],
+        known: &[(0, 1), (0xFF, 0xFF)],
     },
 ];
 const fn a3958_field(field: ModeField) -> FieldSend {

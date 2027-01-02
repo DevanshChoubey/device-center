@@ -73,6 +73,20 @@ impl Draft {
         self
     }
 
+    /// What a change that was not confirmed says here, where "Still …" would claim more than is known.
+    pub fn not_confirmed_says(&mut self, text: impl Into<String>) -> &mut Self {
+        let line = match &mut self.row {
+            Row::Choice(c) => &mut c.line,
+            Row::Switch(s) => &mut s.line,
+            Row::Slider(s) => &mut s.line,
+            Row::Value(_) | Row::ModeStrip(_) | Row::Reason(_) => return self,
+        };
+        if let WriteLine::NotConfirmed { text: said } = line {
+            *said = text.into();
+        }
+        self
+    }
+
     /// The control cannot be used now, for this reason (`None`: it can). It stays drawn, off,
     /// with the reason under its title, as a [`sentence`].
     pub fn locked(&mut self, reason: Option<impl Into<String>>) -> &mut Self {

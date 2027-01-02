@@ -11,6 +11,7 @@
 use super::catalog::{FAMILY, Protocol, X5_MODES};
 use super::frame::{Dialect, Frame, XOR};
 use super::guard::{Refusal, encode};
+use super::timer::durations;
 use super::touch::{Gesture, TouchAction};
 
 /// Ask the device state (the batteries of earbuds).
@@ -39,6 +40,12 @@ pub(super) const CAPABILITY: u8 = 0xD8;
 pub(super) const TOUCH_QUERY: u8 = 0xF0;
 /// Change it (241).
 pub(super) const TOUCH_SET: u8 = 0xF1;
+/// Set the automatic power-off timer.
+pub(super) const TIMER_SET: u8 = 0xD1;
+/// Turn it off.
+pub(super) const TIMER_OFF: u8 = 0xD2;
+/// Ask it.
+pub(super) const TIMER_QUERY: u8 = 0xD3;
 /// The first byte of the device state of headphones, which have one battery.
 const HEADSET: u8 = 0x04;
 /// The noise control group whose modes are known (the X5 Pro's).
@@ -85,6 +92,15 @@ pub enum Request {
         /// What it is to do.
         action: TouchAction,
     },
+    /// Ask how long the earbuds wait before they turn themselves off.
+    Timer,
+    /// Change it, on a model whose capability answer named this menu.
+    SetTimer {
+        /// The menu of its durations.
+        group: u8,
+        /// The minutes; 0 for never.
+        minutes: u16,
+    },
 }
 
 impl Request {
@@ -104,6 +120,8 @@ pub struct Capability {
     pub noise: Option<u8>,
     /// The group of the taps and holds, byte 16; `None` for 0 or an answer too short to have it.
     pub touch: Option<u8>,
+    /// The menu of the power-off timer, byte 9; `None` for a number that names none, or an answer too short to have it.
+    pub timer: Option<u8>,
 }
 
 /// What one tap or hold does, as the device says it.
@@ -309,6 +327,10 @@ pub enum Message {
     Touch(Result<Touched, usize>),
     /// The answer to a change of a tap or hold. It confirms nothing on its own.
     TouchSet,
+    /// The power-off timer in minutes; `Err` with the payload length when it is not 2 bytes.
+    Timer(Result<u16, usize>),
+    /// The answer to a change of the timer. It confirms nothing on its own.
+    TimerSet,
     /// Anything else, by command (now playing, name, settings this app does not read).
     Other(u8),
 }
@@ -363,6 +385,7 @@ pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
                 .map(|byte| Capability {
                     noise: Some(byte & 0x0F).filter(|group| *group > 0),
                     touch: p.get(16).copied().filter(|group| *group > 0),
+                    timer: p.get(9).copied().filter(|g| durations(*g).is_some()),
                 })
                 .ok_or(p.len()),
         ),
@@ -381,6 +404,11 @@ pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
             [] => Err(0),
         }),
         TOUCH_SET if protocol.asks_group => Message::TouchSet,
+        TIMER_QUERY if protocol.asks_group => Message::Timer(match p {
+            [high, low] => Ok(u16::from_be_bytes([*high, *low])),
+            _ => Err(p.len()),
+        }),
+        TIMER_SET | TIMER_OFF if protocol.asks_group => Message::TimerSet,
         NOISE_QUERY => Message::NoiseControl(noise(p)),
         NOISE_SET => Message::NoiseSet(noise(p)),
         VERSION if !p.is_empty() && p.len() <= 8 => Message::Version(p.to_vec()),

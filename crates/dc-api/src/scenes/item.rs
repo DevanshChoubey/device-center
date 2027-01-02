@@ -498,7 +498,9 @@ fn nothing(setting: NothingSetting) -> bool {
         NothingSetting::PersonalizedAnc(_)
         | NothingSetting::InEarDetection(_)
         | NothingSetting::Multipoint(_)
-        | NothingSetting::Gesture(_) => false,
+        | NothingSetting::Gesture(_)
+        | NothingSetting::PowerOffTime(_)
+        | NothingSetting::PutBackPowerOffTime => false,
     }
 }
 

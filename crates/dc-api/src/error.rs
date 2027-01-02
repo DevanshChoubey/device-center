@@ -60,6 +60,14 @@ pub enum ApiError {
         #[serde(deserialize_with = "dc_core::constants::text")]
         reason: dc_core::constants::Text,
     },
+    /// A power-off timer reads a time that is not of its menu and that no time we sent explains, so it is not written over.
+    #[error(
+        "the power-off timer reads {minutes} minutes, which device-center could not put back; change it in Edifier's app"
+    )]
+    TimerNotOurs {
+        /// What it reads.
+        minutes: u16,
+    },
     /// The device took the change and moved something else with it, so the change does not count.
     #[error(
         "the headset changed more than was asked. {}",

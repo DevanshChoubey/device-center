@@ -39,7 +39,7 @@ use dc_protocol::nothing::custom_eq::Bands;
 use dc_protocol::nothing::frame::Frame;
 use dc_protocol::nothing::gesture::{self, Gesture, GestureWrite};
 use dc_protocol::nothing::guard::{self, Refusal};
-use dc_protocol::nothing::message::{Request, kind};
+use dc_protocol::nothing::message::{POWER_OFF_MINUTES, Request, kind};
 use dc_protocol::nothing::models::{EqPreset, NothingModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -54,6 +54,7 @@ use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
 mod pace;
+mod power_off;
 
 /// How long a write waits for the device to report the value.
 const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -136,6 +137,7 @@ fn feature_name(setting: NothingSetting) -> &'static str {
         NothingSetting::EqPreset(_) => "equalizer",
         NothingSetting::EnhancedBass(_) => "enhanced bass",
         NothingSetting::LowLatency(_) => "low latency mode",
+        NothingSetting::PowerOffTime(_) | NothingSetting::PutBackPowerOffTime => "power-off timer",
         NothingSetting::InEarDetection(_) => "in-ear detection",
         NothingSetting::SpatialAudio(_) => "spatial audio",
         NothingSetting::Multipoint(_) => "multipoint",
@@ -151,6 +153,7 @@ fn feature_of(setting: NothingSetting) -> Feature {
         NothingSetting::EqPreset(_) => Feature::Eq,
         NothingSetting::EnhancedBass(_) => Feature::Bass,
         NothingSetting::LowLatency(_) => Feature::Latency,
+        NothingSetting::PowerOffTime(_) | NothingSetting::PutBackPowerOffTime => Feature::PowerOff,
         NothingSetting::InEarDetection(_) => Feature::InEar,
         NothingSetting::SpatialAudio(_) => Feature::Spatial,
         NothingSetting::Multipoint(_) => Feature::Dual,
@@ -229,6 +232,9 @@ fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
             op,
         ),
         NothingSetting::LowLatency(v) => run_op(&mut n.low_latency, &v, exact, op),
+        NothingSetting::PowerOffTime(v) => run_op(&mut n.power_off, &v, exact, op),
+        // Turned into the change above before it gets here.
+        NothingSetting::PutBackPowerOffTime => false,
         NothingSetting::InEarDetection(v) => run_op(&mut n.in_ear_detection, &v, exact, op),
         NothingSetting::SpatialAudio(v) => run_op(&mut n.spatial_audio, &v, exact, op),
         NothingSetting::Multipoint(v) => run_op(&mut n.multipoint, &v, exact, op),
@@ -257,6 +263,9 @@ fn ready(n: &NothingReadings, setting: NothingSetting) -> Result<(), ApiError> {
         NothingSetting::EqPreset(_) => usable(&n.eq_preset, feature).map(drop),
         NothingSetting::EnhancedBass(_) => usable(&n.enhanced_bass, feature).map(drop),
         NothingSetting::LowLatency(_) => usable(&n.low_latency, feature).map(drop),
+        NothingSetting::PowerOffTime(_) | NothingSetting::PutBackPowerOffTime => {
+            usable(&n.power_off, feature).map(drop)
+        }
         NothingSetting::InEarDetection(_) => usable(&n.in_ear_detection, feature).map(drop),
         NothingSetting::SpatialAudio(_) => usable(&n.spatial_audio, feature).map(drop),
         NothingSetting::Multipoint(_) => usable(&n.multipoint, feature).map(drop),
@@ -342,6 +351,26 @@ fn set_request(
                 return Err(lacks(feature, model));
             }
             (setting, Request::SetLatency(on))
+        }
+        NothingSetting::PowerOffTime(minutes) => {
+            if !caps.power_off {
+                return Err(lacks(feature, model));
+            }
+            if !POWER_OFF_MINUTES.contains(&minutes) {
+                return Err(ApiError::InvalidValue {
+                    what: "power-off timer",
+                });
+            }
+            let standby = n
+                .power_off_standby
+                .ok_or(ApiError::StateUnknown { feature })?;
+            (setting, Request::SetPowerOff { standby, minutes })
+        }
+        // Without an old value there is nothing to put back.
+        NothingSetting::PutBackPowerOffTime => {
+            return Err(ApiError::Refused {
+                reason: "there is no old value of the power-off timer to put back",
+            });
         }
         NothingSetting::InEarDetection(on) => {
             if !caps.in_ear_detection {
@@ -503,6 +532,24 @@ impl Session {
             }));
             return Err(stop);
         }
+        let before = match self.before_power_off(setting).await {
+            Ok(before) => before,
+            // The link went during the read before the change: that is answered too.
+            Err(stop) => {
+                let _ = reply.send(Err(match stop {
+                    Stop::LinkLost => ApiError::NotConnected,
+                    Stop::Closed => ApiError::Shutdown,
+                }));
+                return Err(stop);
+            }
+        };
+        let setting = match before {
+            Ok(setting) => setting,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
         // From here to the SET leaving nothing is awaited but the send itself.
         let (setting, set, get) = match self.begin(setting) {
             Ok(built) => built,

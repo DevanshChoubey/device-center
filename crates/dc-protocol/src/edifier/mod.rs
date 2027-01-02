@@ -15,4 +15,5 @@ pub mod menus;
 pub mod messages;
 pub mod models;
 pub mod scrub;
+pub mod timer;
 pub mod touch;

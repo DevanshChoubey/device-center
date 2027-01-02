@@ -60,6 +60,22 @@ macro_rules! official {
 
 /// The rows. A command that only this list opens is refused on a model without one.
 pub const RESTS_ON: &[Rests] = &[
+    // Opened by the owner on 2027-01-02. The list's rows of the two Headphone (a) name it too, and the reading of the app says
+    // that only this model has it: readings disagree, so those stay closed.
+    Rests {
+        model: 0xB175,
+        id: kind::POWER_OFF_SET,
+        on: Basis::Official {
+            app: APP,
+            place: "ear_white_list.json, the model's row, powerOffTime; NtEarPowerTime",
+            read_in: Source::Command {
+                name: "the model's row",
+                id: kind::POWER_OFF_SET,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/nothing/devices.json#L3732",
+                date: "2027-01-02",
+            },
+        },
+    },
     official!(0xB157, kind::LATENCY_SET, LOW_LATENCY, "L457"),
     official!(0xB163, kind::LATENCY_SET, LOW_LATENCY, "L2064"),
     official!(0xB164, kind::LATENCY_SET, LOW_LATENCY, "L2165"),

@@ -181,3 +181,11 @@ pub(super) fn reading(level: Level, freshness: Freshness) -> Reading<Battery> {
         Level::Invalid(raw) => invalid(raw),
     }
 }
+
+/// What was read, where the change that waits is given up before it is sent: nothing waits any more.
+pub(super) fn settle<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+    *reading = Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness,
+    };
+}

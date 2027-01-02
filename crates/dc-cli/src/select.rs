@@ -127,6 +127,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.sound_mode)
                         || waiting(&e.equalizer)
                         || waiting(&e.ldac)
+                        || waiting(&e.power_off)
                         || e.touch.iter().any(|t| waiting(&t.reading))
                 })
                 && vivo_settled(s)
@@ -292,6 +293,7 @@ fn nothing_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&n.eq_preset)
         || waiting(&n.enhanced_bass)
         || waiting(&n.low_latency)
+        || waiting(&n.power_off)
         || waiting(&n.in_ear_detection)
         || waiting(&n.spatial_audio)
         || waiting(&n.multipoint)
@@ -512,6 +514,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             pending(&e.noise_control)
                 || pending(&e.sound_mode)
                 || pending(&e.equalizer)
+                || pending(&e.power_off)
                 || e.touch.iter().any(|t| pending(&t.reading))
         })
         || jbl_pending(s)
@@ -667,6 +670,7 @@ fn nothing_pending(s: &DeviceSnapshot) -> bool {
             || pending(&n.eq_preset)
             || pending(&n.enhanced_bass)
             || pending(&n.low_latency)
+            || pending(&n.power_off)
             || pending(&n.in_ear_detection)
             || pending(&n.spatial_audio)
             || pending(&n.multipoint)
@@ -818,6 +822,9 @@ mod tests {
             eq_preset: no(),
             enhanced_bass: no(),
             low_latency: no(),
+            power_off: no(),
+            power_off_standby: None,
+            power_off_before: None,
             in_ear_detection: no(),
             spatial_audio: no(),
             multipoint: no(),

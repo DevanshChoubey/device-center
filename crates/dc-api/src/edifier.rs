@@ -50,6 +50,12 @@ pub struct EdifierReadings {
     pub eq_presets: Vec<EqPreset>,
     /// What each tap or hold does, on a listed model that named the group of its gestures; empty until then.
     pub touch: Vec<TouchReading>,
+    /// The minutes after which the earbuds turn themselves off, 0 for never: on a listed model that named a menu of them.
+    pub power_off: Reading<WriteState<u16>>,
+    /// The minutes that can be asked for, off first; empty until the earbuds name their menu.
+    pub power_off_choices: Vec<u16>,
+    /// What the timer said before this app first changed it, while that is something else than it says.
+    pub power_off_before: Option<u16>,
 }
 
 /// What one tap or hold does.
@@ -78,6 +84,10 @@ pub enum EdifierSetting {
     Touch(Gesture, TouchAction),
     /// Put back what a tap or hold did before this app first changed it.
     PutBackTouch(Gesture),
+    /// Change after how many minutes the earbuds turn themselves off; 0 for never.
+    PowerOffTimer(u16),
+    /// Put back what the timer said before this app first changed it.
+    PutBackPowerOffTimer,
 }
 
 /// The battery parts of earbuds.
@@ -118,6 +128,9 @@ impl EdifierReadings {
             sound_modes: p.sound_modes.map_or(&[][..], |c| c.settable).to_vec(),
             eq_presets: p.equalizer.map_or(&[][..], |c| c.settable).to_vec(),
             touch: Vec::new(),
+            power_off: has(p.asks_group, why),
+            power_off_choices: Vec::new(),
+            power_off_before: None,
         }
     }
 
@@ -134,6 +147,7 @@ impl EdifierReadings {
         update(&mut self.sound_mode, |old| stale(old, since, end_writes));
         update(&mut self.equalizer, |old| stale(old, since, end_writes));
         update(&mut self.ldac, |old| old.make_stale(since));
+        update(&mut self.power_off, |old| stale(old, since, end_writes));
         for one in &mut self.touch {
             update(&mut one.reading, |old| stale(old, since, end_writes));
         }

@@ -39,6 +39,14 @@ pub(crate) enum NothingChange {
         /// On or off.
         state: OnOff,
     },
+    /// After how many minutes the headphones turn themselves off: 30, 60, 120, 180 or 240 (CMF Headphone Pro). Nobody that we
+    /// know of has tried a change.
+    PowerOffTimer {
+        /// The minutes.
+        after: u16,
+    },
+    /// Put back what the power-off timer said before Device Center first changed it.
+    PowerOffTimerPutBack,
     /// In-ear detection on or off.
     InEar {
         /// On or off.
@@ -369,6 +377,8 @@ impl NothingChange {
                 }
             },
             Self::Latency { state } => NothingSetting::LowLatency(state.is_on()),
+            Self::PowerOffTimer { after } => NothingSetting::PowerOffTime(*after),
+            Self::PowerOffTimerPutBack => NothingSetting::PutBackPowerOffTime,
             Self::InEar { state } => NothingSetting::InEarDetection(state.is_on()),
             Self::PersonalizedAnc { state } => NothingSetting::PersonalizedAnc(state.is_on()),
             Self::Spatial { state } => NothingSetting::SpatialAudio(state.is_on()),

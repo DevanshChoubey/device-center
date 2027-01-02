@@ -973,7 +973,8 @@ fn one_unknown_service(uuids: &[Uuid128]) -> bool {
 }
 
 /// The model that a device may be by its exact name, and the service to ask it on. It has the serial port and no vendor service
-/// that says which model it is, or, for an R50i name, no serial port and one vendor service that no row knows. That recognises nothing: the device is a model only once a state of its own names it.
+/// that says which model it is. For an R50i name and for a model whose service no source names, a vendor service that no row
+/// knows does not stop that, and one such service is enough without the serial port. That recognises nothing: the device is a model only once a state of its own names it.
 #[must_use]
 pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
     let by_name = NAMED_ON_SERIAL_PORT
@@ -984,10 +985,12 @@ pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
         .iter()
         .filter_map(model_of_vendor_uuid)
         .any(|model| !left_to_the_state(facts.name, model));
+    // A model whose own service no source names may list one that no row knows.
+    let own_service = by_name.r50i || NO_SERVICE_NAMED.contains(&by_name.model);
     let allowed = if facts.uuids.contains(&SPP_UUID) {
-        !of_a_model && (by_name.r50i || !facts.uuids.iter().any(is_vendor_uuid))
+        !of_a_model && (own_service || !facts.uuids.iter().any(is_vendor_uuid))
     } else {
-        by_name.r50i && one_unknown_service(facts.uuids)
+        own_service && one_unknown_service(facts.uuids)
     };
     if !allowed {
         return None;

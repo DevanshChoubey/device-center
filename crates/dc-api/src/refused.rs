@@ -277,6 +277,9 @@ fn nothing_readings(r: &mut NothingReadings, reason: &str) {
         eq_preset,
         enhanced_bass,
         low_latency,
+        power_off,
+        power_off_standby: _,
+        power_off_before: _,
         in_ear_detection,
         spatial_audio,
         multipoint,
@@ -293,6 +296,7 @@ fn nothing_readings(r: &mut NothingReadings, reason: &str) {
     one(eq_preset, reason);
     one(enhanced_bass, reason);
     one(low_latency, reason);
+    one(power_off, reason);
     one(in_ear_detection, reason);
     one(spatial_audio, reason);
     one(multipoint, reason);
@@ -588,11 +592,15 @@ fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
         sound_modes: _,
         eq_presets: _,
         touch,
+        power_off,
+        power_off_choices: _,
+        power_off_before: _,
     } = r;
     one(noise_control, reason);
     one(sound_mode, reason);
     one(equalizer, reason);
     one(ldac, reason);
+    one(power_off, reason);
     for t in touch {
         one(&mut t.reading, reason);
     }

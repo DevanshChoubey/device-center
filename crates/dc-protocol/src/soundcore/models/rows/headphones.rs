@@ -440,5 +440,10 @@ pub(in super::super) const LIFE_Q20_PLUS: SoundcoreModel = SoundcoreModel {
     name: "Life Q20+",
     upstream_name: "Soundcore Life Q20+",
     code: [0x30, 0x45],
+    // 70 bytes were seen on a real Life Q30 alone; the sources give the A3045 67 or 60.
+    layout: StateLayout {
+        other_lens: &[60],
+        ..LIFE_Q30.layout
+    },
     ..LIFE_Q30
 };
