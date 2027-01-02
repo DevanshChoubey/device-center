@@ -258,3 +258,40 @@ fn a_mouse_that_is_left_alone_says_why() {
     };
     assert_eq!(why, Some(known));
 }
+
+/// The stage of a mouse with Realtek's chip: where it stands in the memory of the fake.
+const STAGE: u32 = 0x898;
+
+#[test]
+fn the_stage_of_a_mouse_that_does_not_tell_it_is_never_written_or_named() {
+    let rig = rig(Mouse::new(0x4410));
+    let one = rig.opened();
+    let settings = one.settings.as_ref().unwrap();
+    assert!(settings.stage_unknown);
+    let value = settings.values.get(&InputField::DpiStages).unwrap();
+    let Some(InputSetting::DpiStages(mut wanted)) = value.value().map(|v| v.shown().clone()) else {
+        panic!("it has stages");
+    };
+    let json = super::json::device(&one);
+    assert!(json.contains(r#""stages""#), "{json}");
+    assert!(!json.contains(r#""active""#), "{json}");
+
+    // The button on the mouse goes on after the read.
+    rig.mouse.with(|m| m.memory.insert(STAGE, 2));
+    wanted.stages[0] = Dpi { x: 900, y: 900 };
+    let done = rig.set(InputSetting::DpiStages(wanted.clone()));
+    assert_eq!(done, Ok(WriteOutcome::Confirmed));
+    let changes = rig.mouse.with(|m| m.changes.clone());
+    assert!(!changes.is_empty());
+    assert!(changes.iter().all(|(at, _)| *at != STAGE), "{changes:?}");
+    let report = rig.service.check(rig.one().peripheral.id).wait().unwrap();
+    assert!(report.text.contains("900"), "{}", report.text);
+    assert!(!report.text.contains("in use,"), "{}", report.text);
+    assert!(!report.text.contains(" in use\n"), "{}", report.text);
+
+    wanted.active = 1;
+    let Err(ApiError::Refused { reason }) = rig.set(InputSetting::DpiStages(wanted)) else {
+        panic!("no stage is chosen");
+    };
+    assert!(reason.contains("does not tell which"), "{reason}");
+}

@@ -69,6 +69,8 @@ pub enum Why {
     NotConfirmed,
     /// The device does it, and did not say that it stored it.
     NotStored,
+    /// The device does not tell which DPI stage is in use, so none is chosen on it.
+    StageUnknown,
     /// It was refused, with this reason.
     Refused(String),
 }
@@ -290,11 +292,45 @@ impl Run {
                 continue;
             }
             let place = places.iter().find(|p| p.id == id);
+            if let Some(place) = place.filter(|p| p.stage_unknown) {
+                self.leave_out_stages(place);
+            }
             if let Some(item) = self.next_of(id, place) {
                 out.push(Do::Set(id, item));
             }
         }
         out
+    }
+
+    /// A mouse that does not tell which stage is in use gets the values of its stages and keeps its stage. Where the
+    /// scene holds another one than the mouse last named, that is a step of its own that was not set.
+    fn leave_out_stages(&mut self, place: &Place) {
+        let mut found = place.found.iter().filter_map(|f| f.now.as_ref().ok());
+        let now = found.find_map(|item| match item {
+            Item::Input(InputSetting::DpiStages(now)) => Some(now.active),
+            Item::Input(_) | Item::Bluetooth(_) | Item::Headset(_) | Item::Key { .. } => None,
+        });
+        let Some(now) = now else {
+            return;
+        };
+        let mut left = Vec::new();
+        for step in &mut self.steps {
+            if step.id != Some(place.id) || step.state != State::Waiting {
+                continue;
+            }
+            let Item::Input(InputSetting::DpiStages(wanted)) = &mut step.item else {
+                continue;
+            };
+            if wanted.active != now {
+                wanted.active = now;
+                left.push(Step {
+                    title: "the DPI stage".to_owned(),
+                    state: State::Not(Why::StageUnknown),
+                    ..step.clone()
+                });
+            }
+        }
+        self.steps.append(&mut left);
     }
 
     /// The next change of one device; passes over what is set already and what must not be sent.
@@ -504,6 +540,9 @@ fn sentence(device: &str, why: &Why, titles: &[&str]) -> String {
         Why::Changed => format!("{device}: you changed {all} yourself meanwhile."),
         Why::NotConfirmed => format!("{device} did not confirm: {all}."),
         Why::NotStored => format!("{device}: {all}. {NOT_STORED}"),
+        Why::StageUnknown => format!(
+            "{device}: {all} {was} left as it is, because this mouse does not tell which stage is in use."
+        ),
         Why::Refused(reason) => {
             let end = if reason.ends_with(['.', '!', '?']) {
                 ""

@@ -75,6 +75,8 @@ pub(super) const A_SPEED: &str = "this device takes no speed for this light effe
 /// No two sources say how another stage is chosen on it.
 const STAGE_BY_BUTTON: &str = "which DPI stage is used is changed with the button on this mouse. The values of the stages can be \
      changed here";
+const STAGE_NOT_TOLD: &str = "this mouse does not tell which DPI stage is in use, so none is chosen from here. The \
+     values of the stages can be changed here";
 pub(super) const NOT_NOW: &str = "this device cannot be asked for this change";
 const FAILED: &str = "the system reported an error while the device was asked; try again";
 /// When the offer's own reason cannot be passed on.
@@ -909,9 +911,13 @@ impl Desk<'_> {
             return Ok((self.stored_change(known, slot, &settings, setting)?, true));
         }
         if read.settings.moves_stage(setting) {
-            return Err(ApiError::Refused {
-                reason: STAGE_BY_BUTTON,
-            });
+            // No source says that every one of these has a button for it.
+            let reason = if dc_protocol::input::rapoo::settings::first_profile_only(model) {
+                STAGE_NOT_TOLD
+            } else {
+                STAGE_BY_BUTTON
+            };
+            return Err(ApiError::Refused { reason });
         }
         let dialog = (self.dialogs.change)(model, slot, &read.settings, setting);
         Ok((dialog.ok_or(not_taken(setting))?, false))
@@ -982,6 +988,9 @@ impl Desk<'_> {
             });
         };
         allowed(&read.settings.offers, setting, model)?;
+        if dc_protocol::input::rapoo::settings::first_profile_only(model) {
+            note.leave_out_the_stage(setting);
+        }
         if is_wired(model) {
             return self.change_ironclaw_setting(known, slot, setting, lasts, note);
         }

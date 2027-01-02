@@ -83,6 +83,11 @@ fn setting(settings: &InputSettings, offer: &Offer) -> Option<Value> {
     if let InputField::LitFor(state) = offer.field {
         one.insert("while".to_owned(), json!(lit_word(state)));
     }
+    let value = if settings.stage_unknown {
+        without_stage
+    } else {
+        value
+    };
     one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
     one.insert("takes".to_owned(), takes(offer));
     if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
@@ -280,6 +285,15 @@ fn more_value(more: More, value: u16) -> Value {
         MoreForm::Seconds if value != 0 => json!(value),
         MoreForm::Seconds | MoreForm::OneOf(_) => json!(more.value_word(value)),
     }
+}
+
+/// [`value`] on a mouse that does not tell which stage is in use: none is named.
+fn without_stage(setting: &InputSetting) -> Value {
+    let mut said = value(setting);
+    if let (InputSetting::DpiStages(_), Value::Object(said)) = (setting, &mut said) {
+        said.remove("active");
+    }
+    said
 }
 
 fn value(setting: &InputSetting) -> Value {

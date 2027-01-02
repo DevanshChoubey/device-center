@@ -2557,6 +2557,8 @@ switch it off." No "Try again".
 Scene `in-mouse-first-profile`. Rapoo mice with Realtek's chip keep profiles and do not tell which is in use. Their settings are read and changed in
 the first one, and the page and `dcx` say: "These are the settings of the first profile. This mouse does not tell which profile is in use, so if
 another one is, nothing changes until you switch back." No stage is marked as the one in use and none can be chosen: that is not known.
+Under "DPI stages" the page says "This mouse does not tell which one is in use.", and nothing of a DPI button: no source says that every one of
+these has one. A scene that holds another stage sets the values and says that the stage was left as it is.
 
 ## An action that was not deleted because the put back is not stored
 

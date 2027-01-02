@@ -8,7 +8,8 @@ use super::find::of_device;
 use super::item::Memory;
 use super::*;
 use crate::input_devices::{
-    Dpi, InputField, InputSetting, KeyChange, KeyPosition, KeyStroke, LightZone, Limits, Offer,
+    Dpi, DpiStages, InputField, InputSetting, KeyChange, KeyPosition, KeyStroke, LightZone, Limits,
+    Offer,
 };
 use crate::{
     ApiError, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, Setting, Silence,
@@ -79,6 +80,7 @@ fn scene(name: &str, parts: Vec<Part>) -> Scene {
 /// A mouse as [`places`] would show it.
 fn mouse(byte: u8, name: &str, found: Vec<Found>) -> Place {
     Place {
+        stage_unknown: false,
         id: DeviceId::from_bytes([byte; 16]),
         reach: Reach::Input,
         model: Some(name.to_owned()),
@@ -305,6 +307,31 @@ fn a_change_that_was_not_stored_is_not_called_set() {
     assert!(run.done() && !run.all_set());
     assert_eq!(run.line(), "0 of 1 set");
     let said = format!("Studio Cans: Noise control. {NOT_STORED}");
+    assert_eq!(run.failures(), [said]);
+}
+
+#[test]
+fn a_mouse_that_does_not_tell_its_stage_gets_the_values_and_says_what_was_left_out() {
+    let stages = |first: u16, active| {
+        let stages = [first, 1600].map(|d| Dpi { x: d, y: d });
+        Item::Input(InputSetting::DpiStages(DpiStages {
+            stages: stages.to_vec(),
+            active,
+        }))
+    };
+    let mut there = mouse(3, "Mouse", vec![says(stages(800, 0), true)]);
+    there.stage_unknown = true;
+    let id = there.id;
+    let here = [there];
+    let held = scene("Office", vec![mouse_part(3, vec![stages(900, 1)])]);
+    let mut run = Run::new(&held, &here, By::Hand);
+    assert_eq!(run.due(&here, FREE), [Do::Read(id)]);
+    run.was_read(id, &Ok(()));
+    assert_eq!(run.due(&here, FREE), [Do::Set(id, stages(900, 0))]);
+    run.answered(id, &CONFIRMED);
+    assert!(run.done() && !run.all_set());
+    assert_eq!(run.line(), "1 of 2 set");
+    let said = "Mouse: the DPI stage was left as it is, because this mouse does not tell which stage is in use.";
     assert_eq!(run.failures(), [said]);
 }
 

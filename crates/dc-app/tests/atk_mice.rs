@@ -165,6 +165,24 @@ fn where_the_number_of_stages_stays_nothing_adds_or_removes_one() {
     assert!(rig.has("Add a stage") && rig.has("Remove stage 1"));
 }
 
+// No source says that every such mouse has a button for the stages, so the page does not speak of one.
+#[test]
+fn a_mouse_that_does_not_tell_its_stage_marks_none_and_chooses_none() {
+    let mut mouse = fixed();
+    mouse.settings.as_mut().unwrap().stage_unknown = true;
+    let (mut rig, fake) = page(mouse);
+    shows(
+        "unmarked",
+        &rig,
+        &["This mouse does not tell which one is in use."],
+    );
+    assert!(rig.disabled("Stage 1, 400 DPI"));
+    assert!(!painted(&rig).iter().any(|t| t.contains("DPI button goes")));
+    rig.click("Change\u{2026}");
+    rig.advance_ms(50);
+    assert_eq!(fake.sets(), []);
+}
+
 /// One whose settings come with its keys (`atk-helper`).
 #[cfg(target_os = "linux")]
 fn shared() -> InputSnapshot {

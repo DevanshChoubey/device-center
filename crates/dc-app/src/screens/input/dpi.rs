@@ -233,7 +233,7 @@ impl Page<'_> {
             return self.edit(ui, r, &draft, svgs);
         }
         let sub = if r.unmarked {
-            "The DPI button goes through these."
+            "This mouse does not tell which one is in use."
         } else {
             "The DPI button goes through these. Choose one to use it now."
         };

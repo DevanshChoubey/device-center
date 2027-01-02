@@ -890,7 +890,8 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dc_api::input_devices::KeyLayers;
+    use dc_api::input_devices::{InputSettings, KeyLayers};
+    use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
 
@@ -912,5 +913,56 @@ mod tests {
         let lines = more_lines(more(1));
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("a/hold-ctrl"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_mouse_that_does_not_tell_its_stage_is_listed_without_one() {
+        let clock = dc_core::Clock::fixed(Timestamp::from_millis(0));
+        let service = dc_api::input_devices::InputDevices::replay(
+            "device 1532 00ab\n",
+            [0; 32],
+            clock,
+            std::sync::Arc::new(|| {}),
+        )
+        .unwrap();
+        service.listed().wait().unwrap();
+        let mut mouse = service.snapshots().remove(0);
+        let stages = DpiStages {
+            stages: [400, 800]
+                .map(|d| dc_api::input_devices::Dpi { x: d, y: d })
+                .to_vec(),
+            active: 1,
+        };
+        let offer = Offer {
+            field: InputField::DpiStages,
+            limits: dc_api::input_devices::Limits::Fixed,
+            read_only: None,
+            kept: true,
+        };
+        let value = Reading::Value {
+            value: WriteState::Confirmed(InputSetting::DpiStages(stages)),
+            freshness: Freshness::Snapshot {
+                read_at: Timestamp::from_millis(0),
+            },
+        };
+        let settings = InputSettings {
+            offers: vec![offer.clone()],
+            values: [(InputField::DpiStages, value)].into(),
+            profile_lights: std::collections::BTreeMap::new(),
+            not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            unstored: Vec::new(),
+            unstored_tried: Vec::new(),
+            light_traits: dc_api::input_devices::LightTraits::default(),
+            left_out: None,
+            stage_unknown: false,
+        };
+        mouse.settings = Some(settings);
+        let line = |s: &InputSnapshot| setting_line(s, &offer);
+        assert!(line(&mouse).contains("800"), "{}", line(&mouse));
+        assert!(line(&mouse).contains("in use"), "{}", line(&mouse));
+        mouse.settings.as_mut().unwrap().stage_unknown = true;
+        assert!(line(&mouse).contains("400, 800"), "{}", line(&mouse));
+        assert!(!line(&mouse).contains("in use"), "{}", line(&mouse));
     }
 }

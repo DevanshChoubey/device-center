@@ -177,6 +177,16 @@ impl Talk {
         let Some(said) = self.said() else {
             return self.stop(End::Strange);
         };
+        // On a mouse that does not tell which stage is in use, what was asked says nothing about it: it stays as it is.
+        if first_profile_only(self.model)
+            && let Some(InputSetting::DpiStages(now)) = said.value(InputField::DpiStages)
+            && let Some(InputSetting::DpiStages(wanted)) = &mut self.wanted
+        {
+            wanted.active = now.active;
+        }
+        let Some(said) = self.said() else {
+            return self.stop(End::Strange);
+        };
         let Some(wanted) = &self.wanted else {
             return self.stop(End::Read);
         };
@@ -429,7 +439,8 @@ impl Said<'_> {
                 all.push((list, whole));
             }
         }
-        if wanted.active != now.active {
+        // Never on the mice with Realtek's chip: see `first_profile_only`.
+        if wanted.active != now.active && self.mouse.line != Line::Lossy {
             all.extend(self.block(STAGE, 0, wanted.active)?);
         }
         Some(all)
@@ -437,6 +448,13 @@ impl Said<'_> {
 }
 
 impl Dialog for Talk {
+    fn taken_as(&self) -> Option<InputSetting> {
+        let stages = matches!(self.wanted, Some(InputSetting::DpiStages(_)));
+        self.wanted
+            .clone()
+            .filter(|_| stages && first_profile_only(self.model))
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         if let Some(wait) = self.rest.take() {
             return Some(resting(wait));
