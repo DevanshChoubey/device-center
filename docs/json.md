@@ -266,6 +266,7 @@ battery: `dcx input` lists it, `dcx batteries` does not. A battery that the syst
 | `by` | `cable`, `receiver` or `bluetooth` |
 | `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
+| `kept_settings` | Only for a mouse that takes all its settings in one block, when there is something to say of the saved copy: `put-back` (`dcx input put-settings-back`), `cut-off` (writing was broken off; also `keep-settings`), `cut-off-unknown` (broken off, and it holds something not written here: only `keep-settings`), `others-changed` (other settings differ from before too; `keep-settings` dismisses it) or `damaged` (the copy cannot be read: `keep-settings` moves it aside). Left out otherwise |
 | `left_out` | A sentence on what a sister model has and is neither asked nor shown on this one. Left out when there is nothing |
 
 Each of the `settings` has:

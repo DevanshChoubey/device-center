@@ -118,6 +118,8 @@ mod extra_words;
 mod extras;
 mod ironclaw;
 mod json;
+mod kept_block;
+pub use kept_block::kept_file;
 mod key_colours;
 mod key_words;
 mod keys;
@@ -264,7 +266,96 @@ pub struct InputSettings {
     /// Which stage the device uses now is not known: what is read is its first profile, and another may be in use. No stage is
     /// marked as the one in use then, and none is chosen.
     pub stage_unknown: bool,
+    /// Its settings are changed by hand only: not by a scene or a game profile.
+    pub by_hand_only: bool,
+    /// Of a mouse that takes all its settings in one block: the block from before can be written back
+    /// ([`InputDevices::put_settings_back`]). `None` when there is nothing to put back.
+    pub kept_copy: Option<KeptCopy>,
 }
+
+/// What is to be said of the copy that is kept of the settings of a mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptCopy {
+    /// A setting was changed here, and the block from before can be written back.
+    PutBack,
+    /// Writing was broken off. The mouse holds a part of it, and the block from before can be written back.
+    CutOff,
+    /// Writing was broken off, and the mouse holds something that was not written here.
+    CutOffUnknown,
+    /// The mouse changed other settings together with the one that was asked for.
+    OthersChanged,
+    /// The copy on disk cannot be read.
+    Damaged,
+}
+
+impl KeptCopy {
+    /// Whether [`InputDevices::put_settings_back`] can be asked for.
+    #[must_use]
+    pub const fn can_put_back(self) -> bool {
+        match self {
+            Self::PutBack | Self::CutOff => true,
+            Self::CutOffUnknown | Self::OthersChanged | Self::Damaged => false,
+        }
+    }
+
+    /// Whether nothing is changed until the person has answered it. A change is refused exactly then.
+    #[must_use]
+    pub const fn blocks(self) -> bool {
+        match self {
+            Self::CutOff | Self::CutOffUnknown | Self::Damaged => true,
+            Self::PutBack | Self::OthersChanged => false,
+        }
+    }
+
+    /// Whether [`InputDevices::keep_settings_as_they_are`] can be asked for: to keep what the mouse holds, or to dismiss
+    /// the note that other settings changed.
+    #[must_use]
+    pub const fn can_keep(self) -> bool {
+        match self {
+            Self::CutOff | Self::CutOffUnknown | Self::Damaged | Self::OthersChanged => true,
+            Self::PutBack => false,
+        }
+    }
+
+    /// The first words of what the page and `dcx` say of it: those of the mock, scenes `in-settings-kept`.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::PutBack => "Your old settings are saved.",
+            Self::CutOff | Self::CutOffUnknown => "Writing was cut off.",
+            Self::OthersChanged => "Other settings changed too.",
+            Self::Damaged => "The saved copy cannot be read.",
+        }
+    }
+
+    /// The rest of it. For [`Self::Damaged`] the file follows ([`kept_file`]).
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::PutBack => {
+                "They are from before the first change here. Nobody is known to have changed a setting on this mouse."
+            }
+            Self::CutOff => {
+                "The mouse may hold only a part of the settings. It may also be another mouse of the same model as before; keeping it as it is then drops the notice for the other one. You can change settings again once you put the old ones back or keep them as they are."
+            }
+            Self::CutOffUnknown => {
+                "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now; keeping it as it is then drops the notice for the other one. The old ones stay saved on this computer. You can change settings again once you keep them as they are."
+            }
+            Self::OthersChanged => {
+                "The mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself."
+            }
+            Self::Damaged => {
+                "You can change settings on this mouse again once you set it aside. It is not deleted:"
+            }
+        }
+    }
+}
+
+/// What the page and `dcx` say of a mouse that takes all its settings in one block, while no copy of one is kept: the
+/// words of the mock, scene `in-settings-first`.
+pub const WHOLE_BLOCK_TITLE: &str = "Not tried on a real one.";
+/// See [`WHOLE_BLOCK_TITLE`].
+pub const WHOLE_BLOCK: &str = "Nobody is known to have changed a setting on this mouse. Each change writes the whole block of its settings; the old block is saved first.";
 
 /// Why a change was taken back that the device was not to store: from then on it may be made by hand only.
 pub const STORED_ALL_THE_SAME: &str = dc_protocol::input::unstored::MOVED;
@@ -285,6 +376,12 @@ enum Order {
         id: DeviceId,
         setting: InputSetting,
         lasts: settings::Lasts,
+        done: Completer<WriteOutcome>,
+    },
+    PutSettingsBack {
+        id: DeviceId,
+        /// Keep what the mouse holds instead, and send nothing to it.
+        keep: bool,
         done: Completer<WriteOutcome>,
     },
     Check {
@@ -673,6 +770,29 @@ impl InputDevices {
         ticket
     }
 
+    /// Writes the settings of a mouse that takes them in one block as they were before the first change
+    /// ([`InputSettings::kept_copy`]). Only while the mouse holds what was written here.
+    #[must_use]
+    pub fn put_settings_back(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.order_kept(id, false)
+    }
+
+    /// The person keeps what such a mouse holds now, after a write was cut off or its copy cannot be read
+    /// ([`KeptCopy::can_keep`]). The copy is moved aside, not deleted, and nothing is sent to the mouse.
+    #[must_use]
+    pub fn keep_settings_as_they_are(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.order_kept(id, true)
+    }
+
+    fn order_kept(&self, id: DeviceId, keep: bool) -> Ticket<WriteOutcome> {
+        if !self.shared.changing().insert(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::PutSettingsBack { id, keep, done });
+        ticket
+    }
+
     /// Checks a device ("Check my device", see [`crate::check`]): whether it is plugged in, may be opened and
     /// answers, each setting, and what came of the last change that was asked for here. It changes nothing.
     /// A device this app cannot control gets a report too.
@@ -717,7 +837,9 @@ impl InputDevices {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Order::Check { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
-            Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
+            Order::Set { id, done, .. }
+            | Order::PutSettingsBack { id, done, .. }
+            | Order::ChangeKeys { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
@@ -924,6 +1046,12 @@ impl Worker {
                     self.was_read(id, false);
                 }
                 done.complete(read);
+            }
+            Order::PutSettingsBack { id, keep, done } => {
+                let outcome = self.put_back_block(id, keep);
+                // Before the answer, which may bring the next change at once.
+                self.shared.changing().remove(&id);
+                done.complete(outcome);
             }
             Order::Set {
                 id,
@@ -1176,6 +1304,8 @@ mod tests_apex;
 mod tests_asus;
 #[cfg(test)]
 mod tests_atk;
+#[cfg(test)]
+mod tests_aula;
 #[cfg(test)]
 mod tests_corsair;
 #[cfg(test)]

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::input::corsair::ironclaw::is_wired;
+use dc_protocol::input::settings::WholeBlock;
 use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::trial::{Opened, Trial};
 use dc_protocol::input::{Family, Model, unstored};
@@ -125,11 +126,11 @@ pub(super) enum Lasts {
 }
 
 /// Why a change is not made when the device must not store it.
-const STORES: &str = "the device may store this, so it is changed by hand only";
+pub(super) const STORES: &str = "the device may store this, so it is changed by hand only";
 
 /// What a device last said of its settings, and when.
 pub(super) struct Read {
-    settings: Settings,
+    pub(super) settings: Settings,
     /// For a report ([`Dialog::light_bytes`]).
     pub(super) light: Option<LightBytes>,
     at: Instant,
@@ -151,8 +152,8 @@ pub(super) enum Fault {
 }
 
 /// How a conversation went.
-struct Heard {
-    settings: Settings,
+pub(super) struct Heard {
+    pub(super) settings: Settings,
     light: Option<LightBytes>,
     /// What a person may try on it.
     trials: Vec<Trial>,
@@ -163,14 +164,16 @@ struct Heard {
     /// Something was sent, or may have been: from here on the device may have taken a change.
     sent: bool,
     /// How many reports that change something were given to the system.
-    changes: usize,
+    pub(super) changes: usize,
     error: Option<HidError>,
     stopped: bool,
+    /// Of a device that takes its settings in one block ([`Dialog::whole_block`]).
+    pub(super) block: Option<WholeBlock>,
 }
 
 impl Heard {
     /// What the device said, when it said anything of use.
-    fn usable(&self) -> Result<(), Fault> {
+    pub(super) fn usable(&self) -> Result<(), Fault> {
         let values = || self.settings.values.iter().map(|(_, value)| value);
         if self.stopped {
             return Err(Fault::Stopping);
@@ -194,7 +197,7 @@ impl Heard {
     }
 
     /// The value the device gave for `field`.
-    fn value(&self, field: InputField) -> Option<InputSetting> {
+    pub(super) fn value(&self, field: InputField) -> Option<InputSetting> {
         let of_field = |(f, value): &(InputField, Result<InputSetting, ReadError>)| {
             let value = value.as_ref().ok()?;
             (*f == field && value.field() == field).then(|| value.clone())
@@ -516,6 +519,8 @@ impl InputSettings {
             light_traits: settings::light_traits(model, said),
             left_out: settings::left_out(model),
             stage_unknown: dc_protocol::input::rapoo::settings::first_profile_only(model),
+            by_hand_only: said.by_hand_only,
+            kept_copy: None,
         }
     }
 }
@@ -641,6 +646,32 @@ impl Worker {
         desk.read(known, slot)
     }
 
+    /// [`InputDevices::put_settings_back`](super::InputDevices::put_settings_back).
+    pub(super) fn put_back_block(
+        &mut self,
+        id: DeviceId,
+        keep: bool,
+    ) -> Result<WriteOutcome, ApiError> {
+        let shared = Arc::clone(&self.shared);
+        shared.no_other_trial_on(id)?;
+        let (desk, known) = self.at(id)?;
+        // Keeping sends nothing, so a mouse that does not answer will do.
+        let slot = if keep {
+            known.find(id).ok_or(ApiError::DeviceUnknown)?.0
+        } else {
+            desk.awake(known, id)?
+        };
+        let outcome = if keep {
+            desk.keep_settings(known, slot)
+        } else {
+            desk.put_settings_back(known, slot)
+        };
+        if outcome == Ok(WriteOutcome::Confirmed) {
+            shared.was_changed(id);
+        }
+        outcome
+    }
+
     pub(super) fn set(
         &mut self,
         id: DeviceId,
@@ -725,7 +756,19 @@ impl Desk<'_> {
     }
 
     /// Has one conversation about settings.
-    fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
+    fn talk(&self, interface: &Interface, dialog: Box<dyn Dialog>) -> Heard {
+        self.talk_keeping(interface, dialog, &mut |_| true)
+    }
+
+    /// [`Self::talk`] that shows `keep` the block of a device that takes one, before the first report that changes
+    /// something once another block is planned. Where `keep` says no, nothing more is sent.
+    pub(super) fn talk_keeping(
+        &self,
+        interface: &Interface,
+        mut dialog: Box<dyn Dialog>,
+        keep: &mut dyn FnMut(&WholeBlock) -> bool,
+    ) -> Heard {
+        let mut kept = false;
         dialog.is_of(interface.ids);
         dialog.open(&self.shared.opened());
         let mut sent = false;
@@ -737,6 +780,16 @@ impl Desk<'_> {
                 while !self.pausing()
                     && let Some(next) = dialog.next()
                 {
+                    if !kept
+                        && (self.dialogs.alters)(&next)
+                        && let Some(block) = dialog.whole_block()
+                        && block.planned.is_some()
+                    {
+                        if !keep(&block) {
+                            break;
+                        }
+                        kept = true;
+                    }
                     // Also when sending fails: nobody knows how far it came.
                     sent |= next.frame.is_some();
                     changes = changes.saturating_add(usize::from((self.dialogs.alters)(&next)));
@@ -761,6 +814,7 @@ impl Desk<'_> {
             changes,
             error,
             stopped: self.pausing(),
+            block: dialog.whole_block(),
         }
     }
 
@@ -813,6 +867,10 @@ impl Desk<'_> {
                         now,
                     ));
                     self.shared.leave_out_stored(snapshot);
+                    let id = snapshot.peripheral.id;
+                    if let (Some(block), Some(settings)) = (&heard.block, &mut snapshot.settings) {
+                        settings.kept_copy = self.kept_copy(id, block);
+                    }
                 }
                 let read = Read {
                     light: heard.light,
@@ -988,6 +1046,9 @@ impl Desk<'_> {
             });
         };
         allowed(&read.settings.offers, setting, model)?;
+        if model.family == Family::Aula {
+            return self.change_block(known, slot, setting, lasts, note);
+        }
         if dc_protocol::input::rapoo::settings::first_profile_only(model) {
             note.leave_out_the_stage(setting);
         }
@@ -1121,7 +1182,7 @@ impl Desk<'_> {
 }
 
 impl Read {
-    fn value(&self, field: InputField) -> Option<InputSetting> {
+    pub(super) fn value(&self, field: InputField) -> Option<InputSetting> {
         let mut values = self.settings.values.iter().rev();
         let (_, value) = values.find(|(f, _)| *f == field)?;
         value.as_ref().ok().filter(|v| v.field() == field).cloned()

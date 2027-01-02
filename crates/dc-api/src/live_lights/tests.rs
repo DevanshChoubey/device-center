@@ -68,6 +68,8 @@ fn device(volatile: bool, now: WriteState<InputSetting>) -> InputSnapshot {
         light_traits: crate::input_devices::LightTraits::default(),
         left_out: None,
         stage_unknown: false,
+        by_hand_only: false,
+        kept_copy: None,
     });
     s
 }

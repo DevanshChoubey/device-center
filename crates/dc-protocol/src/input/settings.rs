@@ -10,8 +10,8 @@ use dc_core::{ReadError, Timestamp};
 use super::keys::{KeyBackup, MOST_A_DAY, NotChanged};
 use super::trial::{Opened, Trial};
 use super::{
-    Exchange, Family, Kind, Model, Plug, asus, atk, corsair, glorious, lamzu, logitech, mchose,
-    ninjutso, rapoo, razer, rongyuan, steelseries, via,
+    Exchange, Family, Kind, Model, Plug, asus, atk, aula, corsair, glorious, lamzu, logitech,
+    mchose, ninjutso, rapoo, razer, rongyuan, steelseries, via,
 };
 
 /// What a device said of its settings.
@@ -34,6 +34,25 @@ pub struct Settings {
     pub unstored: Vec<(InputField, Unstored)>,
     /// The resolutions of its stages can be changed, but which stage is used only with the button on the mouse.
     pub stage_by_button: bool,
+    /// Its settings are changed by hand only: not by a scene or a game profile.
+    pub by_hand_only: bool,
+}
+
+/// What a dialog read and wrote of a device that takes all of its settings in one block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeBlock {
+    /// Which model the device says it is.
+    pub which: u8,
+    /// Which firmware it says it has.
+    pub firmware: [u8; 2],
+    /// The block as it was before anything was written.
+    pub before: Vec<u8>,
+    /// The block that is to be written, when one is.
+    pub planned: Option<Vec<u8>>,
+    /// What was read after writing; `None` when nothing was written, or it could not be read.
+    pub after: Option<Vec<u8>>,
+    /// Whether a part of it went out.
+    pub wrote: bool,
 }
 
 impl Settings {
@@ -62,6 +81,12 @@ pub trait Dialog: Send {
 
     /// What was learned.
     fn settings(&self) -> Settings;
+
+    /// Of a device that takes its settings in one block: the block, as far as it is read. The one who asks keeps it,
+    /// before a part of another one is sent.
+    fn whole_block(&self) -> Option<WholeBlock> {
+        None
+    }
 
     /// How the device says the value it was asked for, when it did take it and has another way to put it: it rounds, or
     /// keeps only a part of a colour. It is then the value in [`Self::settings`].
@@ -191,7 +216,8 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Rapoo => rapoo::settings::read(model),
         Family::Ninjutso => ninjutso::settings::read(model),
         Family::Glorious => glorious::settings::read(model),
-        Family::Aula | Family::Wooting | Family::MchoseHe => None,
+        Family::Aula => Some(aula::settings::read(model)),
+        Family::Wooting | Family::MchoseHe => None,
     }
 }
 
@@ -218,7 +244,8 @@ pub fn change(
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => corsair::change(model, setting),
-        Family::Aula | Family::Wooting | Family::MchoseHe => None,
+        Family::Aula => Some(aula::settings::change(model, setting)),
+        Family::Wooting | Family::MchoseHe => None,
         Family::Atk => atk::settings::change(model, known, setting),
         Family::Mchose => mchose::settings::change(model, setting),
         Family::Asus => asus::settings::change(model, known, setting),
