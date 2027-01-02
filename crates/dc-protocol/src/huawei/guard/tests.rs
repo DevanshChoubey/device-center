@@ -773,22 +773,22 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
         (
             "HONOR Earbuds 2 SE",
             noise(NoiseMode::NoiseCancelling, Some(2)),
-            "5A0007002B04010201FFFFEC",
+            "5A0007002B0401020102C15E",
         ),
         (
             "HONOR Earbuds 2 SE",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020000D22D",
+            "5A0007002B0401020002F26F",
         ),
         (
             "HONOR Earbuds 2 Lite",
             noise(NoiseMode::NoiseCancelling, Some(2)),
-            "5A0007002B04010201FFFFEC",
+            "5A0007002B0401020102C15E",
         ),
         (
             "HONOR Earbuds 2 Lite",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020000D22D",
+            "5A0007002B0401020002F26F",
         ),
         (
             "HONOR Earbuds S2",

@@ -19,7 +19,9 @@ use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transpo
 use tokio::time::sleep;
 
 use super::*;
+use crate::huawei::STRENGTH_UNKNOWN;
 use crate::huawei::{AwarenessTime, CancellingLevel, HoldAction, HoldModes, Side, TapAction};
+use crate::saved_curves::Curves;
 use crate::session::COMMAND_CAPACITY;
 
 mod gestures;
@@ -156,6 +158,11 @@ fn is_gesture(command: u16) -> bool {
 
 /// Connects to earbuds of this name that say what `lines` replay.
 async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
+    connect_keeping(name, lines, Curves::default()).await
+}
+
+/// [`connect`] with the folder where what is known of a device is kept.
+async fn connect_keeping(name: &str, lines: &[(u32, &str)], curves: Curves) -> Device {
     let mut text = "# provenance: derived-doc\n".to_owned();
     for (at, frame) in with_gestures(name, lines) {
         writeln!(text, "{at} {frame}").unwrap();
@@ -181,7 +188,7 @@ async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
     huawei_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_huawei(link, clock, model, state_tx, rx));
+    tokio::spawn(run_huawei(link, clock, model, state_tx, rx, curves));
     sleep(Duration::from_millis(200)).await;
     Device {
         transport,
@@ -572,17 +579,12 @@ async fn honor_changes(
 }
 
 // provenance: derived-doc: OpenFreebuds 414ce1a (`openfreebuds/driver/huawei/handler/anc.py`, tried on an Earbuds S2,
-// V20.0.0.117) and c9db49f (the 2 SE and 2 Lite are driven as the FreeBuds 4i are); HONOR Earbuds X10 Pro's handler there
-// (V20.0.0.144). Made in those layouts.
+// V20.0.0.117); HONOR Earbuds X10 Pro's handler there (V20.0.0.144). Made in those layouts.
 #[tokio::test(start_paused = true)]
 async fn honor_models_are_sent_the_form_that_was_tried_on_them() {
     use NoiseMode::{Awareness, NoiseCancelling, Off};
     // Off as `00 00`, and the other modes with `FF`: the level stays the earbuds' own.
-    for (name, number) in [
-        ("HONOR Earbuds 2 SE", "BTV-ME10-00L003"),
-        ("HONOR Earbuds 2 Lite", "BTV-ME10-00L003"),
-        ("HONOR Earbuds S2", "BTV-ME10-00XBSG"),
-    ] {
+    for (name, number) in [("HONOR Earbuds S2", "BTV-ME10-00XBSG")] {
         honor_changes(
             name,
             number,
@@ -611,14 +613,20 @@ async fn honor_models_are_sent_the_form_that_was_tried_on_them() {
     .await;
 }
 
+/// The models that are sent the strength in use with every mode, as Honor's app does (PairFree 67877f47
+/// `docs/honor/PROTOCOL.md` L33).
+const IN_USE: [(&str, &str); 4] = [
+    ("HONOR Earbuds 2 SE", "BTV-ME10-00L003"),
+    ("HONOR Earbuds 2 Lite", "BTV-ME10-00L003"),
+    ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
+    ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
+];
+
 // An off report says strength 0 (PairFree issue 513), so the strength is only what noise cancelling itself reported.
 #[tokio::test(start_paused = true)]
 async fn the_strength_of_noise_cancelling_survives_the_other_modes() {
     use NoiseMode::{NoiseCancelling, Off};
-    for (name, number) in [
-        ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
-        ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
-    ] {
+    for (name, number) in IN_USE {
         honor_changes(
             name,
             number,
@@ -631,10 +639,7 @@ async fn the_strength_of_noise_cancelling_survives_the_other_modes() {
 
 #[tokio::test(start_paused = true)]
 async fn a_strength_that_was_never_heard_is_not_made_up() {
-    for (name, number) in [
-        ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
-        ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
-    ] {
+    for (name, number) in IN_USE {
         let (number, off) = (info(number), honor_says(0, 0));
         let lines = [
             (0, ASK_INFO),
@@ -649,8 +654,8 @@ async fn a_strength_that_was_never_heard_is_not_made_up() {
         for mode in [NoiseMode::NoiseCancelling, NoiseMode::Awareness] {
             assert_eq!(
                 e.set(HuaweiSetting::NoiseControl(mode)).await,
-                Err(ApiError::StateUnknown {
-                    feature: "noise control"
+                Err(ApiError::Refused {
+                    reason: STRENGTH_UNKNOWN
                 }),
                 "{name} {mode:?}"
             );
@@ -1312,8 +1317,8 @@ fn ways() -> [Way; 2] {
             change: "out 5a 00 06 00 2b 04 01 01 01 78 00".to_owned(),
         },
         Way {
-            name: "HONOR Earbuds 2 SE",
-            number: "BTV-ME10-00L003",
+            name: "HONOR Earbuds S2",
+            number: "BTV-ME10-00XBSG",
             ask: ASK_NOISE.to_owned(),
             off: made("in", 0x2B2A, &[(1, &[2, 0])]),
             on: made("in", 0x2B2A, &[(1, &[2, 1])]),
@@ -1389,4 +1394,75 @@ async fn a_noise_mode_the_earbuds_tell_on_their_own_confirms_the_change() {
         assert_eq!(outcome, CONFIRMED, "{}", way.name);
         e.check();
     }
+}
+
+// What noise cancelling last said is kept for the device: the next run can switch it on again while the earbuds say off.
+#[tokio::test(start_paused = true)]
+async fn the_strength_heard_is_kept_for_the_next_run_and_never_shown_as_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let curves = Curves::default();
+    curves.keep_in(dir.path());
+    let number = info("BTV-ME10-00JK29");
+    let (nc, off) = (honor_says(2, 1), honor_says(0, 0));
+    let head = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, ASK_NOISE),
+        (110, BATTERY),
+    ];
+    let first = [head.as_slice(), &[(120, nc.as_str())]].concat();
+    let e = connect_keeping("HONOR Earbuds 4", &first, curves.clone()).await;
+    e.sleep_until_ms(500).await;
+    e.check();
+    drop(e);
+    let end = last_word();
+    let change = honor_change(1, 2);
+    let then = honor_says(2, 1);
+    let second = [
+        head.as_slice(),
+        &[
+            (120, off.as_str()),
+            (1000, change.as_str()),
+            (1050, then.as_str()),
+            (1100, end.as_str()),
+        ],
+    ]
+    .concat();
+    let e = connect_keeping("HONOR Earbuds 4", &second, curves).await;
+    e.sleep_until_ms(500).await;
+    assert_eq!(confirmed(&e.readings().noise_control), Some(NoiseMode::Off));
+    assert!(e.readings().cancelling_level.value().is_none());
+    e.sleep_until_ms(1000).await;
+    let cancel = HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling);
+    assert_eq!(e.set(cancel).await, CONFIRMED);
+    played_out(&e).await;
+}
+
+// A mode changed on the earbuds takes the strength with it: neither is shown as now until it is said again.
+#[tokio::test(start_paused = true)]
+async fn after_a_change_on_the_earbuds_nothing_stale_is_shown_as_live() {
+    let changed = made("in", 0x2B03, &[(1, &[1])]);
+    let mut lines = fb5();
+    let noise = lines.iter().position(|(_, l)| *l == NOISE_OFF).unwrap();
+    lines[noise] = (120, NC_COZY);
+    lines.extend([(1000, changed.as_str()), (1000, ASK_NOISE)]);
+    let e = connect(FB5, &lines).await;
+    e.sleep_until_ms(900).await;
+    assert_eq!(
+        confirmed(&e.readings().cancelling_level),
+        Some(CancellingLevel::Cozy)
+    );
+    e.sleep_until_ms(1100).await;
+    let readings = e.readings();
+    assert!(readings.noise_control.value().is_none());
+    assert!(readings.cancelling_level.value().is_none());
+    e.sleep_until_ms(20_000).await;
+    let readings = e.readings();
+    assert_eq!(readings.noise_control, Reading::Error(ReadError::NoReply));
+    assert_eq!(
+        readings.cancelling_level,
+        Reading::Error(ReadError::NoReply)
+    );
+    e.check();
 }

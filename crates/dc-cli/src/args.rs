@@ -476,7 +476,7 @@ pub(crate) enum Change {
     },
     /// Settings of Huawei and Honor earbuds.
     #[command(
-        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro, HONOR Earbuds 3 Pro)"
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, FreeBuds 3, FreeLace Pro, HONOR CHOICE Earbuds X5 Pro and X5s Pro, HONOR Earbuds 2 SE, 2 Lite, S2, 3 Pro, 4, X9 and X10 Pro)"
     )]
     Huawei {
         /// The setting to change.

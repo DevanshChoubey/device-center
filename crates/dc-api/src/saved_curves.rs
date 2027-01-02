@@ -23,8 +23,17 @@ const FILE: &str = "saved-curves.json";
 const LOCK: &str = "saved-curves.lock";
 /// How long another program's change is waited for; one takes a moment.
 const LOCK_WAIT: Duration = Duration::from_millis(500);
+/// What is heard of the strength of noise cancelling of earbuds that are sent it with every change of the mode.
+const STRENGTHS: &str = "noise-strengths.json";
 /// More than every curve of many devices takes.
 const LIMIT: usize = 256 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Strength {
+    device: DeviceId,
+    /// The level byte noise cancelling last reported.
+    level: u8,
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved {
@@ -58,6 +67,28 @@ impl Curves {
     /// Keeps the curves in this folder from now on.
     pub(crate) fn keep_in(&self, dir: &Path) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(dir.to_owned());
+    }
+
+    /// The strength noise cancelling last reported on `device`, if this computer heard one.
+    pub(crate) fn strength(&self, device: DeviceId) -> Option<u8> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = strengths(dir.as_deref()?).ok()?;
+        all.into_iter()
+            .find(|s| s.device == device)
+            .map(|s| s.level)
+    }
+
+    /// Keeps the strength `device` reported with noise cancelling on.
+    pub(crate) fn keep_strength(&self, device: DeviceId, level: u8) -> std::io::Result<()> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = dir.as_deref() else {
+            return Ok(());
+        };
+        let _lock = lock(dir)?;
+        let mut all = strengths(dir)?;
+        all.retain(|s| s.device != device);
+        all.push(Strength { device, level });
+        disk::replace(dir, STRENGTHS, &serde_json::to_string(&all)?)
     }
 
     /// Before the values `wanted` are sent over `now`, whose bytes are `bytes`: makes sure that an old copy is on the disk. An
@@ -129,6 +160,16 @@ impl Saved {
     /// Whether `now` is this curve as this app left it, or as it was before.
     fn holds(&self, now: &Curve<'_>) -> bool {
         self.name == now.name && (self.mark == now.mark || self.ours.contains(&now.mark))
+    }
+}
+
+/// The strengths on disk; none where there is no file yet.
+fn strengths(dir: &Path) -> std::io::Result<Vec<Strength>> {
+    match disk::read(&dir.join(STRENGTHS), LIMIT) {
+        Ok(Some(bytes)) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(None) => Err(ErrorKind::InvalidData.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
     }
 }
 

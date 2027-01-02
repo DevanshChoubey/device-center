@@ -4,9 +4,9 @@ Every frame the Huawei and Honor module sends or reads, with its sources. Writte
 `crates/dc-protocol/src/huawei/guard.rs` (`SENT_HUAWEI`, `SENT_HONOR`, `NEVER_SENT`) and the models in `huawei/models.rs`; those
 files are the authority and their tests check them.
 
-**Result.** Of 45 models (32 Huawei, 13 Honor), 29 change settings, 8 show the batteries and the firmware version, and 8 are
-known by name only and are sent nothing. Honor earbuds have their own list of commands: the noise control mode on two models, and more
-on the Earbuds 3 Pro.
+**Result.** Of 45 models (32 Huawei, 13 Honor), 37 change settings, 5 show the batteries and the firmware version, and 3 are
+known by name only and are sent nothing. Honor earbuds have their own list of commands: the noise control mode on eight models, and
+more on the Earbuds 3 Pro.
 The owner has none of these devices, and nothing here has been tried on a real device by us.
 
 BudsLink does not have these brands. As the owner agreed (rule G6), only facts are taken from the projects below: numbers,
@@ -247,8 +247,7 @@ Source: PairFree `67877f4`, `data/honor/devices.json` (the product data of HONOR
   **The form of a change (2027-01-02), by what was tried on a real pair:**
   - **S2** (OpenFreebuds `414ce1a`, V20.0.0.117): off `00 00`, noise cancelling and awareness with `FF`. A change is refused while the earbuds are not worn.
   - **X10 Pro** (OpenFreebuds `docs/devices/HONOR_Earbuds_X10_Pro.md`, V20.0.0.144): off `00 00`, awareness with `FF`, noise cancelling with the strength it last reported, or 3 where none was heard. Refused unless worn.
-  - **2 SE and 2 Lite** (one product in Honor's app): OpenFreebuds drives them as its FreeBuds 4i (`c9db49f`), which writes `FF`. That is its claim that they are alike, and no report of a noise control change on them is known.
-  - **4 and X9**: nobody is known to have tried. Honor's app sends the strength in use with every mode (PairFree `HonorTalk`), and earbuds say strength 0 while noise control is off (PairFree issue 513), so only a strength heard with noise cancelling is sent; off carries it, or 0; another mode is refused until the earbuds have said a strength.
+  - **2 SE, 2 Lite, 4 and X9**: nobody is known to have tried. Honor's app (PairFree `docs/honor/PROTOCOL.md` L33; 2 SE and 2 Lite are its product `L003`) writes the mode and the strength in use. OpenFreebuds drives the 2 SE as another model (`c9db49f`), which counts for nothing here. Earbuds say strength 0 while noise control is off (PairFree issue 513), so only a strength heard with noise cancelling is sent: it is kept for each device on this computer, and never shown as the present state. Off carries it, or 0; another mode is refused where none was ever heard.
   Needed: one model answer (`01 07`) from each, or the owner's word that this pattern is enough (a wrong number only means nothing is changed).
 - **CHOICE Earbuds X5:** the app's data has it, but a real one was changed with a one-byte `2B 04` (Nezerkill/honor-earbuds `470d310`), not the app's two bytes. Closed.
 - **A mode changed on the earbuds:** `2B 03` with tag 1 says so (PairFree L149); the mode is then asked for again.

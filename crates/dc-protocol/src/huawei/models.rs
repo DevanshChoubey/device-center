@@ -730,8 +730,8 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     honor_noise("HONOR Earbuds 4", &[], &["00JK29"], IN_USE),
     honor("HONOR CHOICE Earbuds X5", &["荣耀亲选耳机 X5"], &[]),
     honor("HONOR Earbuds 2", &[], &[]),
-    honor_noise("HONOR Earbuds 2 SE", &[], &["00L003"], RESUME),
-    honor_noise("HONOR Earbuds 2 Lite", &[], &["00L003"], RESUME),
+    honor_noise("HONOR Earbuds 2 SE", &[], &["00L003"], IN_USE),
+    honor_noise("HONOR Earbuds 2 Lite", &[], &["00L003"], IN_USE),
     EARBUDS_3_PRO,
     honor_noise("HONOR Earbuds S2", &["荣耀Earbuds S2"], &["00XBSG"], RESUME),
     honor_noise(
