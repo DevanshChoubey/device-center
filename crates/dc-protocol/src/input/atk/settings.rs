@@ -131,7 +131,9 @@ impl Talk {
             let view = self.view();
             let firmware = view.is_some_and(View::turns_by_firmware);
             let range = view.is_some_and(View::can_reach_further);
+            let profile = view.is_some_and(View::switches_profiles);
             let more = [
+                profile.then_some(Ask::Profile),
                 firmware.then_some(Ask::Firmware),
                 range.then_some(Ask::Range),
             ];
@@ -242,6 +244,10 @@ impl Talk {
                 self.held.range = value.first().copied().filter(|on| *on <= 1);
                 self.go_on();
             }
+            Ask::Profile => {
+                self.held.profile = value.first().copied().filter(|p| *p < 4);
+                self.go_on();
+            }
             Ask::Config { .. } => {
                 self.held.config = value;
                 self.go_on();
@@ -251,7 +257,6 @@ impl Talk {
                 self.go_on();
             }
             Ask::Battery
-            | Ask::Profile
             | Ask::SetProfile(_)
             | Ask::Write { .. }
             | Ask::SetRange { .. }

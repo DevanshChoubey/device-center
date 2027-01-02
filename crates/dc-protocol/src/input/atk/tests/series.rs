@@ -2,6 +2,9 @@
 // `captures/lamzu-maya/receiver-4k-read.json` and `docs/lamzu-maya-testing.md`: firmware 1.24, Windows 10, 2026-12-01).
 // Those of the Pulsar are made up from the places in `docs/pulsar-x2h-mini-testing.md` and `nordic.py`.
 use super::*;
+use crate::input::keys;
+use dc_core::Timestamp;
+use dc_core::input_keys::{KeyChange, MouseButton, MouseFunction};
 
 const MAYA_CABLE: (u16, u16) = (0x3554, 0xF50F);
 const MAYA_RECEIVER: (u16, u16) = (0x3554, 0xF510);
@@ -70,6 +73,8 @@ fn a_real_maya_is_read_as_its_makers_program_showed_it() {
     let known = maya().read(MAYA_RECEIVER);
     let same = |rate| {
         [
+            // It says 0 to the question which profile it uses (`lamzu-atlantis-testing.md`, `0x0e`).
+            InputSetting::Profile(0),
             stages(&[1600], 0),
             InputSetting::PollingRate(rate),
             InputSetting::LiftOff(LiftOff::Low),
@@ -89,6 +94,7 @@ fn a_real_maya_is_read_as_its_makers_program_showed_it() {
     assert_eq!(limits(&known, InputField::PollingRate), Some(rates));
     // Its owner changed all but these three.
     let new = [
+        InputField::Profile,
         InputField::SleepAfter,
         InputField::StraightLines,
         InputField::RippleControl,
@@ -141,6 +147,7 @@ fn a_pulsar_sleeps_by_another_place_and_changes_its_stage_only_by_its_button() {
         let mut mouse = x2h();
         let known = mouse.read(ids);
         let expected = [
+            InputSetting::Profile(0),
             stages(&[400, 800, 1600, 3200], 1),
             InputSetting::PollingRate(1000),
             InputSetting::LiftOff(LiftOff::Low),
@@ -151,7 +158,10 @@ fn a_pulsar_sleeps_by_another_place_and_changes_its_stage_only_by_its_button() {
             InputSetting::RippleControl(false),
         ];
         assert_eq!(all(&known), expected);
-        assert_eq!(known.not_tried, [InputField::SleepAfter]);
+        assert_eq!(
+            known.not_tried,
+            [InputField::Profile, InputField::SleepAfter]
+        );
         assert!(known.stage_by_button);
         assert!(known.moves_stage(&stages(&[400, 800, 1600, 3200], 2)));
         let fixed = Limits::Dpi {
@@ -270,8 +280,8 @@ fn a_mouse_that_does_not_say_which_it_is_has_the_name_of_its_series_and_nobody_t
         assert_eq!((found.presence, found.percent), (Presence::On, Some(20)));
         let mut talk = settings::read(listed(ids), 0).expect("has settings");
         let known = talk_with(talk.as_mut(), &mut reply);
-        assert_eq!(known.offers.len(), 8);
-        assert_eq!(known.not_tried.len(), 8);
+        assert_eq!(known.offers.len(), 9);
+        assert_eq!(known.not_tried.len(), 9);
     }
     // One of the maker's that no list has.
     let mut mouse = maya();
@@ -318,18 +328,20 @@ fn a_setting_whose_check_byte_is_wrong_is_not_offered() {
     mouse.memory[0xB2] ^= 1;
     let known = mouse.read(X2H_RECEIVER);
     let fields: Vec<_> = known.offers.iter().map(|o| o.field).collect();
-    assert_eq!(fields.len(), 6);
+    assert_eq!(fields.len(), 7);
     assert!(!fields.contains(&InputField::SleepAfter));
     assert!(!fields.contains(&InputField::RippleControl));
 }
 
 #[test]
-fn their_buttons_are_left_alone_and_the_interface_is_not_opened_beside_keys() {
+fn their_buttons_are_read_and_the_interface_is_not_opened_beside_keys() {
     for ids in [MAYA_CABLE, MAYA_RECEIVER, X2H_CABLE, X2H_RECEIVER] {
-        assert!(crate::input::keys::read(listed(ids), 0, ids).is_none());
+        assert!(crate::input::keys::read(listed(ids), 0, ids).is_some());
         assert!(is_shared(listed(ids)));
-        assert!(!has_buttons(listed(ids)));
+        assert!(has_buttons(listed(ids)));
     }
+    // Of the Redragon only one source says what is on the buttons.
+    assert!(!has_buttons(listed((0x3554, 0xFB36))));
     assert!(has_buttons(listed(CABLE)));
 }
 
@@ -358,4 +370,121 @@ fn every_name_of_a_series_is_listed_once_and_in_order() {
             .iter()
             .all(|r| !r.0 && !r.3.is_empty())
     );
+}
+
+/// The six buttons of an Atlantis as `lamzu-cfg` `51c08791` reads them: left, right, wheel, back, forward, and the DPI button on
+/// its bottom; `derived-upstream`, `src/atlantis.rs`, `action_from_raw`.
+const BUTTONS: &str = "01 01 00 53 01 02 00 52 01 04 00 50 01 08 00 4c 01 10 00 44 02 01 00 52";
+
+fn with_buttons(mut mouse: First) -> First {
+    let row = hex(BUTTONS);
+    mouse.memory[0x60..0x60 + row.len()].copy_from_slice(&row);
+    mouse.before = mouse.memory.clone();
+    mouse
+}
+
+fn dialog(mouse: &mut First, mut talk: Box<dyn keys::KeyDialog>) -> keys::KeyOutcome {
+    let mut said = Vec::new();
+    for _ in 0..500 {
+        let Some(next) = talk.next() else {
+            return talk.outcome();
+        };
+        if let Some(frame) = next.frame {
+            said = mouse.reply(frame.bytes());
+        }
+        if next.read {
+            talk.answer(&std::mem::take(&mut said));
+        }
+    }
+    panic!("it never ends");
+}
+
+fn buttons_of(mouse: &mut First, ids: (u16, u16)) -> keys::KeyReading {
+    let talk = keys::read(listed(ids), 0, ids).expect("has buttons");
+    let keys::KeyOutcome::Read(reading) = dialog(mouse, talk) else {
+        panic!("not read");
+    };
+    reading
+}
+
+fn change_one(
+    mouse: &mut First,
+    ids: (u16, u16),
+    backup: &mut keys::KeyBackup,
+    place: u8,
+    to: KeyChange,
+) -> Result<keys::KeyOutcome, keys::NotChanged> {
+    let now = Timestamp::from_millis(0);
+    let talk = keys::change(listed(ids), 0, backup, place.into(), to, now)?;
+    Ok(dialog(mouse, talk))
+}
+
+#[test]
+fn an_atlantis_has_six_buttons_and_changes_one_of_them() {
+    let mut mouse = with_buttons(maya());
+    let reading = buttons_of(&mut mouse, MAYA_RECEIVER);
+    assert_eq!(reading.offers.len(), 6);
+    assert!(reading.offers[0].read_only.is_some());
+    assert!(reading.offers[1].read_only.is_some());
+    assert!(reading.functions.contains(&MouseFunction::ScrollLeft));
+    let mut backup = keys::back_up(&reading).expect("whole");
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change_one(&mut mouse, MAYA_RECEIVER, &mut backup, 4, to).unwrap();
+    assert!(
+        matches!(outcome, keys::KeyOutcome::Confirmed(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(mouse.written, [(0x70, hex("01 04 00 50"))]);
+}
+
+#[test]
+fn the_main_buttons_of_an_atlantis_cannot_be_asked_for() {
+    let mut mouse = with_buttons(maya());
+    let mut backup = keys::back_up(&buttons_of(&mut mouse, MAYA_RECEIVER)).expect("whole");
+    for place in [0, 1] {
+        let to = KeyChange::Mouse(MouseButton::Middle);
+        let refused = change_one(&mut mouse, MAYA_RECEIVER, &mut backup, place, to);
+        assert!(matches!(refused, Err(keys::NotChanged::ReadOnly(_))));
+    }
+    assert_eq!(mouse.written, []);
+}
+
+#[test]
+fn a_pulsar_has_five_buttons_and_none_of_them_scrolls() {
+    let mut mouse = with_buttons(x2h());
+    let reading = buttons_of(&mut mouse, X2H_RECEIVER);
+    assert_eq!(reading.offers.len(), 5);
+    assert!(!reading.functions.contains(&MouseFunction::ScrollLeft));
+    let mut backup = keys::back_up(&reading).expect("whole");
+    for to in [
+        KeyChange::Mouse(MouseButton::WheelUp),
+        KeyChange::Function(MouseFunction::ScrollRight),
+    ] {
+        let refused = change_one(&mut mouse, X2H_RECEIVER, &mut backup, 3, to);
+        assert!(
+            matches!(refused, Err(keys::NotChanged::NotPossible)),
+            "{to:?}"
+        );
+    }
+    let to = KeyChange::Function(MouseFunction::DpiUp);
+    let outcome = change_one(&mut mouse, X2H_RECEIVER, &mut backup, 3, to).unwrap();
+    assert!(
+        matches!(outcome, keys::KeyOutcome::Confirmed(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(mouse.written, [(0x6C, hex("02 02 00 51"))]);
+}
+
+#[test]
+fn the_profile_of_an_atlantis_is_chosen_and_read_back() {
+    let mut mouse = maya();
+    let known = mouse.read(MAYA_RECEIVER);
+    let choices = Limits::Choices(vec![0, 1, 2, 3]);
+    assert_eq!(limits(&known, InputField::Profile), Some(choices));
+    let done = mouse.change(MAYA_RECEIVER, &known, &InputSetting::Profile(2));
+    assert_eq!(
+        value(&done, InputField::Profile),
+        Some(InputSetting::Profile(2))
+    );
+    assert_eq!(mouse.profile, 2);
 }

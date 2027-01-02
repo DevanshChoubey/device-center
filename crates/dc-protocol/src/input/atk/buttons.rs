@@ -22,7 +22,8 @@ use dc_core::input_keys::{
 };
 
 use super::basis::{Part, is_based, is_tried};
-use super::battery::{first_identity, first_question, second_identity};
+use super::battery::{first_identity, first_question, second_identity, who};
+use super::series::{self, Series};
 use super::talk::{
     Ask, Heard, Pending, SETTLE, SHORTCUT, WRITABLE_BUTTONS, check, shortcut_at, sums,
 };
@@ -37,7 +38,7 @@ mod bytes;
 
 use bytes::{
     KEYS, MAIN, NAMES, NO_WAY_BACK, PRESSED, SECOND_MOUSE, ZERO_IS_DEFAULT, can_go_back, count,
-    encode_first, encode_second, has_left, layout, pressed, read_only, written,
+    encode_first, encode_second, has_left, layout, loses_right, pressed, read_only, written,
 };
 pub(in crate::input) use bytes::{decode_first, decode_second, is_whole, plan};
 
@@ -47,6 +48,28 @@ const LAYER: u8 = 0;
 const PROFILES: u8 = 4;
 /// How often the buttons are read after a change, until the mouse says the new ones.
 const ROUNDS: u8 = 3;
+/// Whether `change` turns the wheel or scrolls sideways.
+fn scrolls(change: KeyChange) -> bool {
+    matches!(
+        change,
+        KeyChange::Mouse(MouseButton::WheelUp | MouseButton::WheelDown)
+            | KeyChange::Function(MouseFunction::ScrollLeft | MouseFunction::ScrollRight)
+    )
+}
+
+/// What a button of `model` can do to the mouse itself.
+fn functions(model: &Model) -> Vec<MouseFunction> {
+    let mut all = vec![
+        MouseFunction::DpiNext,
+        MouseFunction::DpiUp,
+        MouseFunction::DpiDown,
+    ];
+    if series::of(model).is_none_or(Series::scrolls_by_button) {
+        all.extend([MouseFunction::ScrollLeft, MouseFunction::ScrollRight]);
+    }
+    all
+}
+
 /// What the dialog is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
@@ -132,6 +155,9 @@ impl Buttons {
             | KeyChange::Media(_)
             | KeyChange::Function(_)
             | KeyChange::Off => {
+                if series::of(model).is_some_and(|s| !s.scrolls_by_button()) && scrolls(change) {
+                    return Err(NotChanged::NotPossible);
+                }
                 let bytes = if second {
                     encode_second(change).map(|block| (block, None))
                 } else {
@@ -241,13 +267,7 @@ impl Buttons {
             layer_not_tried: false,
             layer_unsure: false,
             media_not_tried: tried(Part::Buttons) && !tried(Part::Keys),
-            functions: vec![
-                MouseFunction::DpiNext,
-                MouseFunction::DpiUp,
-                MouseFunction::DpiDown,
-                MouseFunction::ScrollLeft,
-                MouseFunction::ScrollRight,
-            ],
+            functions: functions(self.model),
             depths_not_tried: false,
             rapid_not_tried: false,
             letter_jobs: Vec::new(),
@@ -387,6 +407,9 @@ impl Buttons {
         if !has_left(second, &after) {
             return Err(NotChanged::LeftClick);
         }
+        if loses_right(second, &reading.raw, &after) {
+            return Err(NotChanged::RightClick);
+        }
         let asks = writes
             .into_iter()
             .map(|(key, keys)| self.reports(key, keys));
@@ -444,7 +467,7 @@ impl Buttons {
             Ask::Online | Ask::Link => {
                 let behind = self.behind();
                 let next = if *asked == Ask::Online {
-                    Ask::Identity
+                    who(self.model)
                 } else {
                     Ask::IdentityAt { behind }
                 };
@@ -454,13 +477,16 @@ impl Buttons {
                     _ => self.end(self.broken_off(ReadError::NoReply)),
                 }
             }
-            Ask::Identity | Ask::IdentityAt { .. } => {
+            Ask::Identity | Ask::Handshake | Ask::IdentityAt { .. } => {
                 self.identity = if *asked == Ask::Identity {
                     first_identity(&value)
+                } else if *asked == Ask::Handshake {
+                    series::identity(&value)
                 } else {
                     second_identity(&value)
                 };
-                let based = |p| is_based(protocol(self.model), p);
+                let list = series::of(self.model).map_or(protocol(self.model), Series::bases);
+                let based = |p| is_based(list, p);
                 match self.identity {
                     None => self.end(self.broken_off(ReadError::NoReply)),
                     Some(i) if i.row(self.model).is_none() || !based(Part::Buttons) => {
@@ -506,7 +532,6 @@ impl Buttons {
             | Ask::SetRipple { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
-            | Ask::Handshake
             | Ask::SetButton { .. } => self.go_on(),
         }
     }
@@ -553,6 +578,11 @@ impl KeyDialog for Buttons {
         match pending.answer(report) {
             Heard::NotYet => self.pending = Some(pending),
             Heard::Value(value) => self.take(pending.ask(), value),
+            // It does not say which mouse of its series it is.
+            Heard::Refused if *pending.ask() == Ask::Handshake => {
+                self.identity = series::of(self.model).map(Series::unnamed);
+                self.begin_round();
+            }
             Heard::Refused | Heard::Silence => self.end(self.broken_off(ReadError::NoReply)),
         }
     }

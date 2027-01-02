@@ -1,5 +1,6 @@
 //! The reports: how one is built, and which ones may be sent.
 
+use super::buttons;
 use super::models::Line;
 use super::{BATTERY, DPI_X, DPI_Y, INFO, RATE, READ, READ_PROFILE, SENSOR, STAGE, TIMES, WRITE};
 use crate::input::Plug;
@@ -55,6 +56,17 @@ pub(super) const PARTS: [(u16, u8); 6] = [
     (DPI_Y, 16),
 ];
 
+/// Where the button with the number `button` is, from the start of a profile.
+pub(super) fn button_place(button: u8) -> u16 {
+    u16::from(button).saturating_mul(4)
+}
+
+/// The number of the button at `place`.
+fn button_at(place: u16) -> Option<u8> {
+    let button = u8::try_from(place / 4).ok()?;
+    (place.is_multiple_of(4) && button < 15).then_some(button)
+}
+
 /// Where `place` of `profile` is.
 fn address(profile: u8, place: u16) -> u32 {
     let start = PROFILE.saturating_mul(u32::from(profile));
@@ -80,7 +92,9 @@ pub(super) fn report(line: Line, plug: Plug, command: u16, profile: u8, data: &[
         }
         READ => {
             let part = PARTS.iter().find(|p| p.0 == place);
-            report.extend([READS, part.map_or(0, |p| p.1)]);
+            let button = button_at(place).filter(|b| buttons::readable(*b));
+            let length = part.map_or(button.map_or(0, |_| 4), |p| p.1);
+            report.extend([READS, length]);
             report.extend(address(profile, place).to_le_bytes());
         }
         WRITE => {
@@ -115,6 +129,10 @@ fn split(address: u32) -> Option<(u8, u16)> {
 
 /// The command that `data` at `place` is, when a mouse of ours takes it. `alone`: it takes one stage by itself, and not all of them.
 fn writes(place: u16, data: &[u8], alone: bool) -> Option<u16> {
+    if let (Some(button), &[a, b, c, d]) = (button_at(place), data) {
+        let ours = buttons::writable(button) && buttons::may_write([a, b, c, d]);
+        return ours.then_some(WRITE | place);
+    }
     let resolution = |b: &[u8; 2]| (LOWEST..=HIGHEST).contains(&u16::from_le_bytes(*b));
     let unused = |b: &[u8; 2]| matches!(u16::from_le_bytes(*b), 0 | u16::MAX);
     let of_list = |list: u16| {
@@ -163,7 +181,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
                 return nordic.then_some(READ_PROFILE);
             }
             let (profile, place) = split(address)?;
-            let known = PARTS.contains(&(place, *length)) && (nordic || profile == 0);
+            let button = button_at(place).filter(|b| buttons::readable(*b));
+            let known = (PARTS.contains(&(place, *length)) || button.is_some() && *length == 4)
+                && (nordic || profile == 0);
             known.then_some(READ | place)
         }
         (WRITES, [length, a, b, c, d, rest @ ..]) => {

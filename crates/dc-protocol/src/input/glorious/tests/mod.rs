@@ -17,6 +17,7 @@ use super::super::settings::{Dialog, Settings, change, read};
 use super::super::{Exchange, Family, Found, Model, Presence, ask, find};
 use super::*;
 
+mod buttons;
 mod listing;
 mod power;
 mod settings;
@@ -56,6 +57,8 @@ struct Mouse {
     ready: Vec<u8>,
     asked: usize,
     changes: Vec<Vec<u8>>,
+    /// What each button does: five bytes.
+    buttons: BTreeMap<u8, Vec<u8>>,
 }
 
 impl Mouse {
@@ -92,6 +95,7 @@ impl Mouse {
             ready: Vec::new(),
             asked: 0,
             changes: Vec::new(),
+            buttons: BTreeMap::new(),
         }
     }
 
@@ -105,11 +109,18 @@ impl Mouse {
         let value = match command {
             _ if self.fault == Fault::Asleep && command != RECEIVER => return vec![0; 64],
             DPI => self.stages[usize::from(data[0])].clone(),
+            BUTTON => {
+                let mut said = vec![data[0]];
+                said.extend(&self.buttons[&data[0]]);
+                said
+            }
             c if c & ASKS != 0 => self.says[&c].clone(),
             c => {
                 self.changes.push(asked[1..4 + data.len()].to_vec());
                 if self.fault != Fault::Forgetful {
-                    if c == DPI ^ ASKS {
+                    if c == BUTTON ^ ASKS {
+                        self.buttons.insert(data[0], data[1..].to_vec());
+                    } else if c == DPI ^ ASKS {
                         let stage = usize::from(data[0]);
                         self.stages[stage] = data;
                     } else {

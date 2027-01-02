@@ -8,6 +8,7 @@
 //! tried on Linux, macOS and Windows. What is open and what is not: `docs/input-id-audit.md`, "Glorious".
 
 mod battery;
+pub(super) mod buttons;
 mod models;
 mod report;
 pub mod settings;
@@ -37,6 +38,8 @@ pub const RATE_THROUGH_AIR: u16 = MOUSE | 0x8E;
 pub const DPI: u16 = MOUSE | 0x8F;
 /// Which stage is used.
 pub const STAGE: u16 = MOUSE | 0x90;
+/// What one button does.
+pub const BUTTON: u16 = MOUSE | 0x98;
 /// Motion sync.
 pub const SYNC: u16 = MOUSE | 0x95;
 /// The firmware of the receiver: whether it answers for itself while its mouse does not.
@@ -96,6 +99,8 @@ pub const SENT: &[Sent] = &[
     asks(DPI, "a stage", core!("L35"), o3!("L15")),
     asks(STAGE, "stage in use", core!("L36"), o3!("L16")),
     asks(SYNC, "motion sync", core!("L38"), o3!("L25")),
+    asks(BUTTON, "button", core!("L366"), o3!("L64")),
+    sets(BUTTON, "set a button", core!("L449"), o3!("L64")),
     sets(SLEEP, "set the sleep time", core!("L29"), o3!("L31")),
     sets(LIFT, "set the height", core!("L32"), o3!("L20")),
     sets(RATE_BY_CABLE, "set the polling rate by cable", core!("L33"), o3!("L13")),
@@ -116,11 +121,6 @@ pub const NEVER_SENT: &[NeverSent] = &[
         0xBB81,
         "serial number",
         "it can tell one mouse from every other",
-    ),
-    never(
-        0xBB18,
-        "button",
-        "it can take the left button away; not offered yet",
     ),
     never(
         0xBB10,

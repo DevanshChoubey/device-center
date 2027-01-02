@@ -232,7 +232,7 @@ Added 2026-12-28. Sources, ids and what is missing: [Redragon](input-id-audit.md
 | Mouse | Can the maker's program go? |
 | --- | --- |
 | Redragon M933-ULT | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. Two others changed these. Not for the number of stages, buttons and macros |
-| AULA V9 and X9 series | Battery only |
+| AULA V9 and X9 series | Battery, and by the cable what the buttons do (nobody is known to have tried it) |
 | AULA SC380 Pro; Redragon M612, M724, M808, M901, M908; and the others of both makers | Not listed yet |
 
 ## MCHOSE

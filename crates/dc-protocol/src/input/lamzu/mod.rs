@@ -11,6 +11,7 @@
 //! battery in the same way; nothing else is asked of them.
 
 mod battery;
+pub(super) mod buttons;
 mod models;
 mod report;
 pub mod settings;
@@ -47,6 +48,8 @@ pub const SYNC: u16 = 0x0189;
 pub const RIPPLE: u16 = 0x018A;
 /// Whether the two directions can have resolutions of their own.
 pub const SPLIT: u16 = 0x018D;
+/// What one button does.
+pub const BUTTON: u16 = 0x0380;
 /// The delay of the buttons.
 pub const DEBOUNCE: u16 = 0x0088;
 /// The time until it sleeps.
@@ -104,6 +107,8 @@ pub const SENT: &[Sent] = &[
     asks(SPLIT, "whether the directions differ", ctl!("L552"), hub!("L49")),
     asks(DEBOUNCE, "button delay", ctl!("L583"), hub!("L38")),
     asks(SLEEP, "sleep time", ctl!("L623"), hub!("L39")),
+    asks(BUTTON, "button", ctl!("L682"), hub!("L57")),
+    sets(BUTTON, "set a button", ctl!("L665"), hub!("L57")),
     sets(PROFILE, "use a profile", ctl!("L447"), hub!("L33")),
     sets(RATE, "set the polling rate", ctl!("L485"), hub!("L40")),
     sets(DPI, "set the resolutions", ctl!("L517"), hub!("L41")),
@@ -128,7 +133,6 @@ pub const NEVER_SENT: &[NeverSent] = &[
     never(0x0010, "ids of the receiver", "it gives the receiver other USB ids"),
     never(0x0082, "serial number", "it can tell one mouse from every other"),
     never(0x010D, "directions of their own", "the app of the maker writes the stages again after it; not offered"),
-    never(0x0300, "button", "it can take the left button away; not offered yet"),
     never(0x0401, "room for a macro", "macros are left alone"),
     never(0x0402, "deleting a macro", "macros are left alone"),
     never(0x0403, "macro", "macros are left alone"),

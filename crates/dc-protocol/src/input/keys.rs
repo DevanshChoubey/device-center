@@ -18,17 +18,22 @@ use dc_core::input::InputField;
 use dc_core::input_keys::{
     DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding,
     KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MoreKeys,
-    MouseFunction, PressDepth, RapidMove, RapidMoves,
+    MouseFunction, PressDepth, RapidMove, RapidMoves, button_changes,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::asus::buttons as asus;
 use super::atk::buttons as atk;
 use super::atk::has_buttons as has_atk_buttons;
+use super::aula::buttons as aula;
+use super::glorious::buttons as glorious;
+use super::lamzu::buttons as lamzu;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
 use super::mchose_he;
+use super::rapoo::buttons as rapoo;
 use super::razer::buttons;
 use super::razer::hall;
 use super::rongyuan::keymap;
@@ -39,7 +44,7 @@ use super::via::keymap as via;
 use super::via::letters;
 use super::wooting;
 pub use super::wooting::{WootingJobs, wooting_jobs};
-use super::{Exchange, Family, Model, Plug};
+use super::{Exchange, Family, Kind, Model, Plug};
 
 mod profile;
 pub use profile::{ProfileKey, change_selected_depths};
@@ -131,6 +136,21 @@ pub enum Layout {
     },
     /// An MCHOSE mouse, by the number it gives itself.
     Mchose(u16),
+    /// An ASUS mouse, by the USB product id of its cable.
+    Asus(u16),
+    /// An AULA mouse, by the USB product id of its cable.
+    Aula(u16),
+    /// A Glorious mouse, by the USB product id of its cable.
+    Glorious(u16),
+    /// A Rapoo mouse, by the USB product id of its cable.
+    Rapoo(u16),
+    /// A Lamzu or `WLmouse` mouse, by the USB ids of its cable.
+    Lamzu {
+        /// USB vendor id.
+        vendor: u16,
+        /// USB product id.
+        product: u16,
+    },
     /// A Wooting keyboard, by the first of the USB product ids of its model.
     Wooting(u16),
     /// An MCHOSE magnetic keyboard. The map of one model is not written to another.
@@ -167,6 +187,11 @@ fn family(layout: Layout) -> Family {
         Layout::Logitech { .. } => Family::Logitech,
         Layout::Atk { .. } => Family::Atk,
         Layout::Mchose(_) => Family::Mchose,
+        Layout::Asus(_) => Family::Asus,
+        Layout::Lamzu { .. } => Family::Lamzu,
+        Layout::Rapoo(_) => Family::Rapoo,
+        Layout::Glorious(_) => Family::Glorious,
+        Layout::Aula(_) => Family::Aula,
         Layout::Wooting(_) => Family::Wooting,
         Layout::MchoseHe { .. } => Family::MchoseHe,
     }
@@ -523,6 +548,7 @@ fn has_bytes(layout: Layout) -> bool {
             | Family::Razer
             | Family::Wooting
             | Family::MchoseHe
+            | Family::Aula
     ) || matches!(layout, Layout::ApexPro(_))
 }
 
@@ -571,16 +597,14 @@ impl TryFrom<Stored> for KeyBackup {
             }
             Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
+            Family::Asus => depths.is_empty() && asus::is_whole(layout, profile, &keys),
+            Family::Lamzu => depths.is_empty() && lamzu::is_whole(layout, profile, &keys),
+            Family::Rapoo => depths.is_empty() && rapoo::is_whole(layout, profile, &keys),
+            Family::Glorious => depths.is_empty() && glorious::is_whole(layout, profile, &keys),
+            Family::Aula => depths.is_empty() && aula::is_whole(layout, profile, &keys, &bytes),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
-            Family::Corsair
-            | Family::CorsairNxp
-            | Family::Asus
-            | Family::Lamzu
-            | Family::Rapoo
-            | Family::Ninjutso
-            | Family::Glorious
-            | Family::Aula => false,
+            Family::Corsair | Family::CorsairNxp | Family::Ninjutso => false,
         };
         let depths = by_the_bytes(layout, &bytes, depths);
         let whole = whole && (has_bytes(layout) || bytes.is_empty());
@@ -1040,6 +1064,9 @@ pub enum NotChanged {
     /// No button would do the left click any more.
     #[error("no button would be left for the left click")]
     LeftClick,
+    /// No button would do the right click any more.
+    #[error("no button would be left for the right click")]
+    RightClick,
     /// What the key does now, or did in the backup, could not be written back.
     #[error("what this key does could not be put back later")]
     NoWayBack,
@@ -1053,7 +1080,7 @@ pub enum NotChanged {
     #[error("how far this key must move for rapid trigger is not a distance this app knows")]
     Steps,
     /// The keyboard has no such function for a key.
-    #[error("a key of this keyboard cannot do this")]
+    #[error("this key or button cannot do this")]
     NotPossible,
     /// What the key did before is not known: the copy was made while it played a macro of this app.
     #[error("what this button did before is not known; choose something else for it")]
@@ -1140,17 +1167,15 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Atk if !has_atk_buttons(model) => None,
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
+        Family::Asus => Some(Box::new(asus::Buttons::read(model)?)),
+        Family::Lamzu => Some(Box::new(lamzu::Buttons::read(model)?)),
+        Family::Rapoo => Some(Box::new(rapoo::Buttons::read(model)?)),
+        Family::Glorious => Some(Box::new(glorious::Buttons::read(model)?)),
+        Family::Aula => Some(Box::new(aula::Buttons::read(model)?)),
         Family::Wooting if ids != (model.vendor, model.product) => None,
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
-        Family::Corsair
-        | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => None,
+        Family::Corsair | Family::CorsairNxp | Family::Ninjutso => None,
     }
 }
 
@@ -1187,9 +1212,16 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
         // Such a mouse, too, says which one it is only in the dialog.
-        Family::RongYuan | Family::Via | Family::Logitech | Family::Atk | Family::Mchose => {
-            family(backup.layout) == model.family
-        }
+        Family::RongYuan
+        | Family::Via
+        | Family::Logitech
+        | Family::Atk
+        | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Glorious
+        | Family::Aula => family(backup.layout) == model.family,
         Family::Wooting => backup.layout == Layout::Wooting(wooting::layout(model)),
         Family::MchoseHe => {
             let (vendor, product) = (model.vendor, model.product);
@@ -1200,14 +1232,7 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
-        Family::Corsair
-        | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => {
+        Family::Corsair | Family::CorsairNxp | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     };
@@ -1216,6 +1241,31 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
     } else {
         Err(NotChanged::OtherDevice)
     }
+}
+
+/// What a button of a mouse cannot be given, of what a page offers for one ([`button_changes`] and what the mouse can do to
+/// itself). Each is asked of [`change`], so that a page never offers what would then be refused. Nothing for a keyboard, and
+/// nothing while there is no way back.
+#[must_use]
+pub fn not_possible(
+    model: &'static Model,
+    slot: u8,
+    reading: &KeyReading,
+) -> Vec<(KeyPosition, KeyChange)> {
+    let mouse = model.kind == Kind::Mouse;
+    let Some(backup) = back_up(reading).filter(|_| mouse) else {
+        return Vec::new();
+    };
+    let functions = reading.functions.iter().map(|f| KeyChange::Function(*f));
+    let offered: Vec<KeyChange> = button_changes().into_iter().chain(functions).collect();
+    let free = reading.offers.iter().filter(|o| o.read_only.is_none());
+    free.flat_map(|offer| offered.iter().map(|c| (offer.position, *c)))
+        .filter(|(position, wanted)| {
+            let at = Timestamp::from_millis(0);
+            let asked = change(model, slot, &mut backup.clone(), *position, *wanted, at);
+            matches!(asked, Err(NotChanged::NotPossible))
+        })
+        .collect()
 }
 
 /// Changes what one key of `model` does, in the profile of `backup`, which must be the one in use.
@@ -1263,16 +1313,16 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::Asus => Box::new(asus::Buttons::change(model, backup, position, change)?),
+        Family::Lamzu => Box::new(lamzu::Buttons::change(model, backup, position, change)?),
+        Family::Rapoo => Box::new(rapoo::Buttons::change(model, backup, position, change)?),
+        Family::Glorious => Box::new(glorious::Buttons::change(model, backup, position, change)?),
+        Family::Aula => Box::new(aula::Buttons::change(model, backup, position, change)?),
         Family::Wooting
         | Family::MchoseHe
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => {
+        | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     };
@@ -1588,6 +1638,11 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
+        Family::Asus => asus::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Lamzu => lamzu::plan(&backup.keys, &current.raw),
+        Family::Rapoo => rapoo::plan(&backup.keys, &current.raw),
+        Family::Glorious => glorious::plan(&backup.keys, &current.raw),
+        Family::Aula => aula::plan(&backup.stored, &backup.keys, &current.raw),
         family @ (Family::Wooting | Family::MchoseHe) => {
             let mut plan = RestorePlan {
                 writes: Vec::new(),
@@ -1605,14 +1660,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             }
             plan
         }
-        Family::Corsair
-        | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => {
+        Family::Corsair | Family::CorsairNxp | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     })
@@ -1666,16 +1714,14 @@ fn meaning(layout: Layout) -> Meaning {
         }
         Family::Atk => Meaning::Of(atk::decode_first),
         Family::Mchose => Meaning::Of(mchose::decode),
+        Family::Asus => Meaning::Of(asus::decode),
+        Family::Lamzu => Meaning::Of(lamzu::decode),
+        Family::Rapoo => Meaning::Of(rapoo::decode),
+        Family::Glorious => Meaning::Of(glorious::decode),
+        Family::Aula => Meaning::Of(aula::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
         Family::MchoseHe => Meaning::Of(mchose_he::decode),
-        Family::Corsair
-        | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => Meaning::Unknown,
+        Family::Corsair | Family::CorsairNxp | Family::Ninjutso => Meaning::Unknown,
     }
 }
 
@@ -1992,16 +2038,14 @@ pub fn restore(
         }
         Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
+        Family::Asus => Box::new(asus::Buttons::restore(model, backup)),
+        Family::Lamzu => Box::new(lamzu::Buttons::restore(model, backup)),
+        Family::Rapoo => Box::new(rapoo::Buttons::restore(model, backup)),
+        Family::Glorious => Box::new(glorious::Buttons::restore(model, backup)),
+        Family::Aula => Box::new(aula::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
-        Family::Corsair
-        | Family::CorsairNxp
-        | Family::Asus
-        | Family::Lamzu
-        | Family::Rapoo
-        | Family::Ninjutso
-        | Family::Glorious
-        | Family::Aula => {
+        Family::Corsair | Family::CorsairNxp | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     };

@@ -12,6 +12,7 @@
 //! What is open and what is not: `docs/input-id-audit.md`, "Rapoo".
 
 mod battery;
+pub(super) mod buttons;
 mod models;
 mod report;
 pub mod settings;
@@ -91,6 +92,20 @@ pub const SENT: &[Sent] = &[
     sent(READ | STAGE, "stage in use", Purpose::Ask, vt7!("L67"), rvt!("L195")),
     sent(READ | TIMES, "sleep time", Purpose::Ask, vt7!("L71"), rvt!("L198")),
     sent(READ | DPI_Y, "resolutions forward and back", Purpose::Ask, vt7!("L75"), rvt!("L202")),
+    sent(READ, "left button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x04, "wheel button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x08, "right button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x0C, "DPI up button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x10, "DPI down button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x14, "forward button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x18, "back button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(READ | 0x34, "bottom button", Purpose::Ask, vt7!("L84"), rvt!("L227")),
+    sent(WRITE | 0x04, "set the wheel button", change(0x04), vt7!("L84"), rvt!("L431")),
+    sent(WRITE | 0x0C, "set the DPI up button", change(0x0C), vt7!("L84"), rvt!("L431")),
+    sent(WRITE | 0x10, "set the DPI down button", change(0x10), vt7!("L84"), rvt!("L431")),
+    sent(WRITE | 0x14, "set the forward button", change(0x14), vt7!("L84"), rvt!("L431")),
+    sent(WRITE | 0x18, "set the back button", change(0x18), vt7!("L84"), rvt!("L431")),
+    sent(WRITE | 0x34, "set the bottom button", change(0x34), vt7!("L84"), rvt!("L431")),
     sent(WRITE | RATE, "set the polling rate", change(RATE), vt7!("L61"), vt2!("docs/protocol.md#L203")),
     sent(WRITE | SENSOR, "set height and motion sync", change(SENSOR), vt7!("L63"), vt2!("docs/protocol.md#L256")),
     sent(WRITE | DPI_X, "set a resolution", change(DPI_X), vt7!("L65"), vt2!("docs/protocol.md#L220")),
