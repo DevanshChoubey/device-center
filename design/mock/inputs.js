@@ -32,6 +32,10 @@ const INP = (() => {
     inlogi: { name: "Logitech G502 X LIGHTSPEED", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 78, logi: true,
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
+    /* All its settings are one block, and it has one profile. */
+    inaula: { name: "AULA V9 Ultra", kind: "mouse", by: "cable", tone: "#3a9fd0", pct: 70, noNow: true, mm: { low: "1.0 mm", high: "2.0 mm" }, rates: ["125", "250", "500", "1000", "2000", "4000", "8000"], debounced: true,
+      dpi: { min: 100, max: 42000, step: 50, stages: 3, fixed: true }, zones: {}, effects: [], speeds: 0,
+      vals: { stages: "400,800,1600@2", lift: "low", straight: "off", sync: "off", debounce: "4", poll: "1000", sleep: "300", map: "-" } },
     inironclaw: { name: "Corsair Ironclaw RGB Wireless", kind: "mouse", by: "cable", tone: "#5b8def",
       zones: {}, vals: { active: "1", "bri.whole": "60", poll: "1000" } },
     ...OFFICE.devices,
@@ -386,7 +390,7 @@ const INP = (() => {
     if (d.id === "invia" && state(d.id) === "noaccess") return out(ACC.ways(d));
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
-    const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
+    const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: (x.rates || ["125", "500", "1000"]).map(v => [v, v]), words: v => `${v} a second`, ...o });
     if (d.id === "inironclaw") {
       const stages = ["1", "2", "3"];
       const stage = v => `stage ${v}`;
@@ -426,7 +430,7 @@ const INP = (() => {
     }
     if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...x.noNow ? [] : dpiRows(d, c), ...stagesRows(d, c), ...ATK.colourRows(d, x, c, { val, fto, status, stages, swatch: SWATCH })], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
-      ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
+      ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here"), ...(x.debounced ? kr({ type: "slider", key: "debounce", title: "Debounce", sub: "How long a button must be quiet before it counts again. Too short, and one press can click twice.", value: x.vals.debounce, min: 1, max: 10, words: v => `${v} ms` }) : [])])}
       ${UNB.movement(x, kr, fgrp)}${UNB.wheel(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
@@ -492,7 +496,7 @@ const INP = (() => {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
     "Mice and keyboards: what a key does": {
-      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)], "in-settings-kept": ["Old settings kept, to put back", sc(M, { "in.kept": "back" })], "in-settings-cut": ["Writing the settings was cut off", sc(M, { "in.kept": "cut" })], "in-settings-others": ["Other settings changed too", sc(M, { "in.kept": "others" })],
+      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)], "in-settings-kept": ["Old settings kept, to put back", sc("inaula", { "in.kept": "back" })], "in-settings-cut": ["Writing the settings was cut off", sc("inaula", { "in.kept": "cut" })], "in-settings-others": ["Other settings changed too", sc("inaula", { "in.kept": "others" })],
       "in-keys-reset": ["Put every original back", sc(F6, {}, { ...mp, dialog: "in-map" })], "in-keys-profile": ["A keyboard whose profile in use can be changed", sc(F6, { "in.profile": "2" }, mp)], "in-keys-unplugged": ["Keys: unplugged", sc(F6, { "in.state": "unplugged" }, mp)], "in-keys-none": ["Nothing changed yet", sc(F6, { [F6 + ".map"]: "-" }, mp)], "in-keys-fn": ["Fn stays Fn", sc(F6, { "in.key": "fn" }, mp)], "in-keys-fixed": ["A keyboard whose keys can't be changed", sc(F6, { "in.fixed": "1", [F6 + ".map"]: "-" }, mp)],
       "in-keys-reading": ["Keys not read yet", sc(F6, { "in.keys": "reading" }, mp)], "in-keys-error": ["Keys not readable", sc(F6, { "in.keys": "error" }, mp)],
       "in-keys-older": ["An older copy: which one is the original?", sc(F6, { "in.older": "1", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-older-two": ["Two older copies", sc(F6, { "in.older": "2", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-layers": ["Several layers, places not known", sc("invia", {}, mp)],
