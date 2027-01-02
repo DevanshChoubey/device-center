@@ -29,6 +29,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Hardly any of this was tried by anyone; the page of each says so. Not checked on a real device.
 - What the buttons of more gaming mice do: ASUS ROG and TUF (17 mice), Lamzu and WLmouse (40), the first Lamzu Atlantis and Pulsar (21), Rapoo (61), Glorious Model O 3 and D 3, and by cable AULA V9 and X9. The buttons as they were are kept first and can be put back; the main left and right button are never changed. On most models nobody is known to have tried it, and the page says so. Not checked on a real device.
 - The profile in use can be chosen on the first Lamzu Atlantis, on Pulsar mice and on three ATK and VXE mice (A9 Ultimate, MAD R+, VXE R1 Pro). Not checked on a real device.
+- MCHOSE magnetic keyboards: what each key does, a second job for a key (tap and hold, a pair of which one counts, a key that stays on), and the profile in use. The keys as they were are kept first. Not checked on a real device.
+- Wooting: tap and hold on one key, the colour of each key and the brightness. Not checked on a real device.
+- Keyboards with VIA or Vial: a layer or a modifier for the next key only. Not checked on a real device.
+- SteelSeries Aerox 3 Wireless: the colours of its three lights can be sent; the mouse does not say what it took. Not checked on a real device.
 
 ### Changed
 

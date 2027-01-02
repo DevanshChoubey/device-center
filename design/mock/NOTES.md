@@ -2591,7 +2591,7 @@ the reason (tried again by itself), "Paused." while a game, a scene or the dark 
 following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
 
-## 034: last points on MCHOSE keys (2027-01-02, not yet approved)
+## 034: last points on MCHOSE keys (approved 2027-01-02 by the coordinator, under the owner's delegation)
 
 - `in-more-half-mac`: on the keys for a Mac the second sentence ends "Give it a key on the keys page." and there is no "Take it off".
 - Keys page, in the line about the last change: "A change of {key} was not confirmed, so it may be wrong now. "Original" on the keys page puts it back."
