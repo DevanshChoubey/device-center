@@ -19,6 +19,12 @@ use super::guard;
 use super::hosts::{self, RawHost};
 use super::models::NothingModel;
 
+/// The minutes the timed power off can be set to: half an hour to four hours. There is no "never" in the source.
+///
+/// derived-upstream: PairFree 67877f47, a reading of Nothing X 3.4.15 (`NtEarPowerTime`), `docs/nothing/PROTOCOL.md` L313-L314 and
+/// `NothingSession.kt` `POWER_OFF_MINUTES`.
+pub const POWER_OFF_MINUTES: [u16; 5] = [30, 60, 120, 180, 240];
+
 /// Message types (`PayloadType`, `nothingBudsConfig.js:51-135`). Requests are `0xC0xx`, setters
 /// `0xF0xx`, replies the request with bit 15 cleared, pushes `0xE0xx`.
 pub mod kind {
@@ -77,6 +83,12 @@ pub mod kind {
     pub const BASS_RET: u16 = 0x404E;
     /// Enhanced bass state push.
     pub const BASS_STATE: u16 = 0x7051;
+    /// Read the timed power off.
+    pub const POWER_OFF_GET: u16 = 0xC011;
+    /// Timed power off reply.
+    pub const POWER_OFF_RET: u16 = 0x4011;
+    /// Set the timed power off.
+    pub const POWER_OFF_SET: u16 = 0xF00B;
     /// Read low latency.
     pub const LATENCY_GET: u16 = 0xC041;
     /// Set low latency.
@@ -134,7 +146,7 @@ pub mod kind {
         LISTED.contains(&kind)
     }
 
-    const LISTED: [u16; 52] = [
+    const LISTED: [u16; 55] = [
         PROTOCOL_GET,
         PROTOCOL_SET,
         MODEL_GET,
@@ -165,6 +177,9 @@ pub mod kind {
         LATENCY_GET,
         LATENCY_SET,
         LATENCY_RET,
+        POWER_OFF_GET,
+        POWER_OFF_SET,
+        POWER_OFF_RET,
         LATENCY_STATE,
         IN_EAR_GET,
         IN_EAR_SET,
@@ -217,6 +232,8 @@ pub enum Request {
     Bass,
     /// Ask for low latency.
     Latency,
+    /// Ask for the timed power off.
+    PowerOff,
     /// Ask for in-ear detection.
     InEar,
     /// Ask for spatial audio.
@@ -249,6 +266,13 @@ pub enum Request {
     },
     /// Set low latency.
     SetLatency(bool),
+    /// Set the timed power off: one of [`POWER_OFF_MINUTES`], in the mode the device reported.
+    SetPowerOff {
+        /// Whether the device goes to standby, where it otherwise shuts down.
+        standby: bool,
+        /// After how many minutes.
+        minutes: u16,
+    },
     /// Set in-ear detection.
     SetInEar(bool),
     /// Set spatial audio.
@@ -292,6 +316,7 @@ impl Request {
             } => kind::EQ_GET,
             Self::Bass => kind::BASS_GET,
             Self::Latency => kind::LATENCY_GET,
+            Self::PowerOff => kind::POWER_OFF_GET,
             Self::InEar => kind::IN_EAR_GET,
             Self::Spatial => kind::SPATIAL_GET,
             Self::Dual => kind::DUAL_GET,
@@ -310,6 +335,7 @@ impl Request {
             } => kind::EQ_SET,
             Self::SetBass { .. } => kind::BASS_SET,
             Self::SetLatency(_) => kind::LATENCY_SET,
+            Self::SetPowerOff { .. } => kind::POWER_OFF_SET,
             Self::SetInEar(_) => kind::IN_EAR_SET,
             Self::SetSpatial(_) => kind::SPATIAL_SET,
             Self::SetDual(_) => kind::DUAL_SET,
@@ -332,6 +358,7 @@ impl Request {
             | Self::Eq { .. }
             | Self::Bass
             | Self::Latency
+            | Self::PowerOff
             | Self::InEar
             | Self::Spatial
             | Self::Dual
@@ -343,6 +370,10 @@ impl Request {
             Self::SetEq { raw, .. } => vec![*raw, 0],
             Self::SetBass { on, level } => vec![u8::from(*on), level.saturating_mul(2)],
             Self::SetLatency(on) => vec![if *on { 1 } else { 2 }, 0],
+            Self::SetPowerOff { standby, minutes } => {
+                let [low, high] = minutes.to_le_bytes();
+                vec![u8::from(*standby), low, high]
+            }
             Self::SetInEar(on) => vec![1, 1, u8::from(*on)],
             Self::SetPersonalizedAnc(on) | Self::SetDual(on) => vec![u8::from(*on)],
             // The second byte is head tracking, which this app does not switch.
@@ -401,6 +432,13 @@ pub struct BatteryLevel {
 pub enum Message {
     /// The model id.
     Model(u16),
+    /// The timed power off: after how many minutes, and into what.
+    PowerOff {
+        /// Whether into standby, where it otherwise shuts down.
+        standby: bool,
+        /// The minutes, as sent: not checked against [`POWER_OFF_MINUTES`].
+        minutes: u16,
+    },
     /// The battery parts the device listed.
     Battery(Vec<(Part, BatteryLevel)>),
     /// The firmware version text.
@@ -627,6 +665,14 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
         kind::EQ_RET | kind::LISTENING_MODE_RET => Ok(Message::Eq(byte_at(kind, p, 0)?)),
         kind::BASS_RET | kind::BASS_STATE => bass(kind, p),
         kind::LATENCY_RET | kind::LATENCY_STATE => latency(kind, p),
+        // `[mode, minutes]`: 0 shut down or 1 standby, then the minutes, low byte first.
+        kind::POWER_OFF_RET => match p {
+            [mode @ (0 | 1), low, high] => Ok(Message::PowerOff {
+                standby: *mode == 1,
+                minutes: u16::from_le_bytes([*low, *high]),
+            }),
+            _ => Err(MessageError::InvalidValue { kind }),
+        },
         kind::IN_EAR_RET => in_ear(kind, p),
         kind::SPATIAL_RET => Ok(Message::Spatial(bool_at(kind, p, 0)?)),
         kind::DUAL_RET | kind::DUAL_PUSH => Ok(Message::Dual(bool_at(kind, p, 0)?)),

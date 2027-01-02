@@ -5,7 +5,7 @@
 //! (`A3958`, `A3943`, `A3045`), which read Soundcore 5.0.35.
 
 use super::*;
-use crate::soundcore::guard::{not_tried, read_only};
+use crate::soundcore::guard::{carried_off, not_tried, read_only};
 use crate::soundcore::messages::{AmbientMode, Message, NcMode, Request, SoundModes, decode};
 
 const ADDED: [(&str, &str, [u8; 2], &str); 3] = [
@@ -56,7 +56,12 @@ fn they_are_found_by_name_and_asked_for_their_state() {
 fn each_reads_the_state_of_the_model_whose_classes_the_app_uses() {
     for (_, name, _, like) in ADDED {
         let (model, like) = (row(name), row(like));
-        assert_eq!(model.layout, like.layout, "{name}");
+        // The lengths a real one of the other model was seen to send are not this one's: a test of its own.
+        let layout = StateLayout {
+            other_lens: like.layout.other_lens,
+            ..model.layout
+        };
+        assert_eq!(layout, like.layout, "{name}");
         assert_eq!(model.battery_max, like.battery_max, "{name}");
         assert_eq!(model.button_order, like.button_order, "{name}");
     }
@@ -100,4 +105,44 @@ fn the_noise_control_their_app_writes_can_be_changed() {
     // The Life Q20+ has no scenes and no kinds in the app: its mode alone is changed.
     assert!(!changes("Life Q20+", |m| m.nc_mode = Some(NcMode::Indoor)));
     assert!(read_only(row("Life Note C")).is_some());
+}
+
+// derived-doc: PairFree 67877f47 `docs/soundcore/PROTOCOL.md` L721-L722: the app's A3958 classes read the sixth byte as on when
+// it is 1 and write 1 or 0, so a reported `ff` goes back as 0, as on the P30i.
+#[test]
+fn an_unset_sixth_byte_does_not_stop_a_noise_change_of_the_a30i() {
+    let model = row("A30i");
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let mut next = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0xFF, 0], format).unwrap();
+    assert_eq!(carried_off(model, &[0, 0x10, 0, 0, 0, 0xFF, 0]), None);
+    next.ambient = AmbientMode::Transparency;
+    assert_eq!(next.encode().unwrap()[5], 0);
+    // Anything else there, and an unset transparency byte, still stop it.
+    assert!(carried_off(model, &[0, 0x10, 0, 0, 0, 2, 0]).is_some());
+    assert!(carried_off(model, &[0, 0x10, 0xFF, 0, 0, 0, 0]).is_some());
+}
+
+// Our rule A1: a vendor service that no row knows may be the model's own, so the name is still tried, and only the state's serial
+// number makes it the model.
+#[test]
+fn a_service_that_no_row_knows_does_not_hide_the_name() {
+    for (bluetooth, name, code, _) in ADDED {
+        let own = vendor_uuid(code);
+        let facts = DeviceFacts {
+            name: Some(bluetooth),
+            modalias: None,
+            uuids: &[SPP_UUID, own],
+        };
+        let found = maybe_soundcore(&facts);
+        assert_eq!(found.map(|m| (m.model.name, m.profile)), Some((name, own)));
+        assert!(match_soundcore(&facts).is_none(), "{name}");
+        assert!(!asked_before_fast_pair(Some(bluetooth)), "{name}");
+    }
+}
+
+// derived-doc: the layout the sources give the A3045 has 67 bytes or 60; 70 is a length seen on the Life Q30 alone.
+#[test]
+fn the_life_q20_plus_takes_no_state_of_70_bytes() {
+    assert_eq!(row("Life Q20+").layout.other_lens, [60]);
+    assert_eq!(row("Life Q30 / Q30").layout.other_lens, [60, 70]);
 }

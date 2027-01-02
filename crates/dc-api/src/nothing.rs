@@ -21,6 +21,7 @@ pub use dc_protocol::nothing::gesture::{
 };
 pub use dc_protocol::nothing::guard::Feature as NothingFeature;
 pub use dc_protocol::nothing::hosts::{Host as NothingHost, Hosts as NothingHosts};
+pub use dc_protocol::nothing::message::POWER_OFF_MINUTES;
 pub use dc_protocol::nothing::models::{EqPreset as NothingEq, NoiseMode as NothingNoise};
 
 use crate::DeviceSnapshot;
@@ -97,6 +98,12 @@ pub struct NothingReadings {
     pub enhanced_bass: Reading<WriteState<EnhancedBass>>,
     /// Low latency mode.
     pub low_latency: Reading<WriteState<bool>>,
+    /// After how many minutes the device turns itself off (the CMF Headphone Pro's timed power off).
+    pub power_off: Reading<WriteState<u16>>,
+    /// Whether it then goes to standby, where it otherwise shuts down; as last read, and sent back unchanged.
+    pub power_off_standby: Option<bool>,
+    /// What the timer said before this app first changed it, while that is something else than it says.
+    pub power_off_before: Option<u16>,
     /// In-ear detection.
     pub in_ear_detection: Reading<WriteState<bool>>,
     /// Spatial audio.
@@ -134,6 +141,10 @@ pub enum NothingSetting {
     EnhancedBass(EnhancedBass),
     /// Turn low latency mode on or off.
     LowLatency(bool),
+    /// Change after how many minutes the device turns itself off.
+    PowerOffTime(u16),
+    /// Put back what the timer said before this app first changed it.
+    PutBackPowerOffTime,
     /// Turn in-ear detection on or off.
     InEarDetection(bool),
     /// Turn spatial audio on or off.
@@ -185,6 +196,7 @@ pub(crate) fn visit(n: &mut NothingReadings, v: &mut impl Visitor) {
     v.write(&mut n.eq_preset);
     v.write(&mut n.enhanced_bass);
     v.write(&mut n.low_latency);
+    v.write(&mut n.power_off);
     v.write(&mut n.in_ear_detection);
     v.write(&mut n.spatial_audio);
     v.write(&mut n.multipoint);
@@ -270,6 +282,9 @@ impl NothingReadings {
             eq_preset: e(why),
             enhanced_bass: e(why),
             low_latency: e(why),
+            power_off: e(why),
+            power_off_standby: None,
+            power_off_before: None,
             in_ear_detection: e(why),
             spatial_audio: e(why),
             multipoint: e(why),
@@ -359,6 +374,7 @@ impl NothingReadings {
                 NothingFeature::Eq => shape(&mut self.eq_preset, why),
                 NothingFeature::Bass => shape(&mut self.enhanced_bass, why),
                 NothingFeature::Latency => shape(&mut self.low_latency, why),
+                NothingFeature::PowerOff => shape(&mut self.power_off, why),
                 NothingFeature::InEar => shape(&mut self.in_ear_detection, why),
                 NothingFeature::Spatial => shape(&mut self.spatial_audio, why),
                 NothingFeature::Multipoint => shape(&mut self.multipoint, why),
@@ -445,7 +461,7 @@ fn gesture_choices(model: &NothingModel) -> Vec<NothingGestureChoice> {
 
 /// Every feature, and whether the model's table lists it. The last three are in no table: which
 /// models they are read on is the guard's list.
-fn features(model: &NothingModel) -> [(NothingFeature, bool); 11] {
+fn features(model: &NothingModel) -> [(NothingFeature, bool); 12] {
     let caps = model.caps;
     [
         (NothingFeature::Noise, !model.noise.is_empty()),
@@ -453,6 +469,7 @@ fn features(model: &NothingModel) -> [(NothingFeature, bool); 11] {
         (NothingFeature::Eq, !model.eq.0.is_empty()),
         (NothingFeature::Bass, caps.enhanced_bass.is_some()),
         (NothingFeature::Latency, caps.low_latency),
+        (NothingFeature::PowerOff, caps.power_off),
         (NothingFeature::InEar, caps.in_ear_detection),
         (NothingFeature::Spatial, caps.spatial_audio),
         (NothingFeature::Multipoint, caps.dual_connection),
@@ -470,6 +487,7 @@ pub(crate) fn feature_name(feature: NothingFeature) -> &'static str {
         NothingFeature::Eq => "equalizer",
         NothingFeature::Bass => "enhanced bass",
         NothingFeature::Latency => "low latency mode",
+        NothingFeature::PowerOff => "power-off timer",
         NothingFeature::InEar => "in-ear detection",
         NothingFeature::Spatial => "spatial audio",
         NothingFeature::Multipoint => "multipoint",

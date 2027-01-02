@@ -9,7 +9,7 @@ use dc_api::edifier::{
     EdifierReadings, EdifierSetting, EqPreset, FAMILY_LABEL, Ldac, NoiseMode, SoundMode,
     TouchAction,
 };
-use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
+use dc_api::{DeviceSnapshot, POWER_OFF_WHILE_PLAYING, Setting, SettingsSupport};
 use dc_core::{ReadError, Reading, WriteState};
 
 use crate::view::device::NO_SETTINGS_YET;
@@ -27,7 +27,11 @@ const STRIP: usize = 5;
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let e = s.edifier.as_ref()?;
-    let more = has(&e.sound_mode) || has(&e.equalizer) || has(&e.ldac) || !e.touch.is_empty();
+    let more = has(&e.sound_mode)
+        || has(&e.equalizer)
+        || has(&e.ldac)
+        || !e.touch.is_empty()
+        || !e.power_off_choices.is_empty();
     let readings_only = s.settings == SettingsSupport::ReadingsOnly;
     if readings_only && !more && !has(&e.noise_control) {
         return None;
@@ -65,6 +69,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         k.value("LDAC", Field::reported(&e.ldac), |v| ldac(*v).to_owned());
     }
     touch(&mut k, e);
+    power_off(&mut k, e);
     Some(k.finish())
 }
 
@@ -92,6 +97,40 @@ fn touch(k: &mut Kit<'_>, e: &EdifierReadings) {
             )
             .offer();
         }
+    }
+}
+
+/// After how long the earbuds turn themselves off, on those that named their menu.
+fn power_off(k: &mut Kit<'_>, e: &EdifierReadings) {
+    if e.power_off_choices.is_empty() {
+        return;
+    }
+    k.group("Power");
+    let said = |minutes: &u16| match minutes {
+        0 => "Never".to_owned(),
+        n => format!("{n} minutes"),
+    };
+    let options: Vec<_> = e.power_off_choices.iter().map(|m| (said(m), *m)).collect();
+    let row = k.choice("Turn off after", &e.power_off, &options, said, |m| {
+        Setting::Edifier(EdifierSetting::PowerOffTimer(m))
+    });
+    row.sub(POWER_OFF_WHILE_PLAYING);
+    if let Some(WriteState::NotConfirmed { last_confirmed, .. }) = e.power_off.value() {
+        row.not_confirmed_says(format!(
+            "Not confirmed: the earbuds report {}.",
+            said(last_confirmed)
+        ));
+    }
+    if let Some(before) = e.power_off_before {
+        let label = format!("Put back: {}", said(&before));
+        k.choice(
+            "Turn off after, before the first change",
+            &e.power_off,
+            &[(label.as_str(), before)],
+            said,
+            |_| Setting::Edifier(EdifierSetting::PutBackPowerOffTimer),
+        )
+        .offer();
     }
 }
 
@@ -220,6 +259,7 @@ mod tests {
 
     use super::*;
     use crate::view::fixtures::{at, live_at, now};
+    use crate::view::galaxy::WriteLine;
     use crate::view::kit::{Choice, ModeStrip, Row};
 
     fn buds(noise_control: Reading<WriteState<NoiseMode>>) -> DeviceSnapshot {
@@ -234,6 +274,9 @@ mod tests {
         };
         s.edifier = Some(EdifierReadings {
             touch: Vec::new(),
+            power_off: unsupported("not on this model"),
+            power_off_choices: Vec::new(),
+            power_off_before: None,
             noise_control,
             sound_mode: unsupported("not on this model"),
             equalizer: unsupported("not on this model"),
@@ -532,5 +575,69 @@ mod tests {
             )))
         );
         assert!(row.notes.is_empty(), "{:?}", row.notes);
+    }
+
+    // design/mock/brands/edifier.js, scene `edifier-timer`.
+    #[test]
+    fn the_power_off_timer_is_a_row_of_chips_with_a_put_back_below() {
+        let mut s = buds(unsupported("not on this model"));
+        let e = s.edifier.as_mut().unwrap();
+        e.power_off = live(WriteState::Confirmed(60));
+        e.power_off_choices = vec![0, 10, 60];
+        e.power_off_before = Some(0);
+        let named = |title: &str| {
+            let all = rows(&s);
+            let found = all.iter().find_map(|r| match r {
+                Row::Choice(c) => (c.title == title).then(|| c.clone()),
+                Row::ModeStrip(_)
+                | Row::Switch(_)
+                | Row::Slider(_)
+                | Row::Value(_)
+                | Row::Reason(_) => None,
+            });
+            found.unwrap_or_else(|| panic!("no row {title}: {all:?}"))
+        };
+        let set = |s| Some(Setting::Edifier(s));
+        let row = named("Turn off after");
+        let labels: Vec<_> = row.options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(labels, ["Never", "10 minutes", "60 minutes"]);
+        // No source says when the time runs.
+        assert_eq!(
+            row.sub.as_deref(),
+            Some("We do not know if it also turns off while music plays.")
+        );
+        assert_eq!(row.write(1), set(EdifierSetting::PowerOffTimer(10)));
+        assert_eq!(row.write(2), None, "it is on");
+        let back = named("Turn off after, before the first change");
+        assert_eq!(back.options[0].label, "Put back: Never");
+        assert_eq!(back.write(0), set(EdifierSetting::PutBackPowerOffTimer));
+        assert!(back.notes.is_empty(), "{:?}", back.notes);
+    }
+
+    // The coordinator's doubt about `D3`: a number read back after a change may be the time left, so the line says what was
+    // read and not that the change failed.
+    #[test]
+    fn a_timer_that_was_not_confirmed_says_what_the_earbuds_report() {
+        let mut s = buds(unsupported("not on this model"));
+        let e = s.edifier.as_mut().unwrap();
+        e.power_off = live(WriteState::NotConfirmed {
+            requested: 60,
+            last_confirmed: 59,
+        });
+        e.power_off_choices = vec![0, 30, 60];
+        let row = rows(&s).into_iter().find_map(|r| match r {
+            Row::Choice(c) => (c.title == "Turn off after").then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        });
+        assert_eq!(
+            row.map(|r| r.line),
+            Some(WriteLine::NotConfirmed {
+                text: "Not confirmed: the earbuds report 59 minutes.".to_owned()
+            })
+        );
     }
 }

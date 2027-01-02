@@ -27,6 +27,8 @@ use dc_protocol::nothing::models::NothingModel;
 use tracing::debug;
 
 use super::write::bass_met;
+use dc_protocol::nothing::message::POWER_OFF_MINUTES;
+
 use crate::DeviceSnapshot;
 use crate::nothing::{EnhancedBass, NothingReadings};
 use crate::session::reading::{observe, observe_as};
@@ -39,6 +41,7 @@ pub(super) enum Feature {
     Eq,
     InEar,
     Latency,
+    PowerOff,
     PersonalizedAnc,
     Noise,
     Bass,
@@ -53,12 +56,13 @@ impl Feature {
     /// In the order upstream asks for them after the model is known
     /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`), then ours. The requests upstream
     /// makes for the serial number and the clock are never sent.
-    pub(super) const IN_ORDER: [Feature; 13] = [
+    pub(super) const IN_ORDER: [Feature; 14] = [
         Feature::Battery,
         Feature::Eq,
         Feature::Firmware,
         Feature::InEar,
         Feature::Latency,
+        Feature::PowerOff,
         Feature::PersonalizedAnc,
         Feature::Noise,
         Feature::Bass,
@@ -76,6 +80,7 @@ impl Feature {
             Self::Eq => Some(guard::Feature::Eq),
             Self::InEar => Some(guard::Feature::InEar),
             Self::Latency => Some(guard::Feature::Latency),
+            Self::PowerOff => Some(guard::Feature::PowerOff),
             Self::PersonalizedAnc => Some(guard::Feature::PersonalizedAnc),
             Self::Noise => Some(guard::Feature::Noise),
             Self::Bass => Some(guard::Feature::Bass),
@@ -108,6 +113,7 @@ impl Feature {
             }),
             Self::InEar => caps.in_ear_detection.then_some(Request::InEar),
             Self::Latency => caps.low_latency.then_some(Request::Latency),
+            Self::PowerOff => caps.power_off.then_some(Request::PowerOff),
             Self::PersonalizedAnc => caps.personalized_anc.then_some(Request::PersonalizedAnc),
             Self::Noise => (!model.noise.is_empty()).then_some(Request::Anc),
             Self::Bass => caps.enhanced_bass.map(|_| Request::Bass),
@@ -128,6 +134,7 @@ impl Feature {
             Self::Eq => "equalizer preset",
             Self::InEar => "in-ear detection",
             Self::Latency => "low latency mode",
+            Self::PowerOff => "power-off timer",
             Self::PersonalizedAnc => "personalised noise cancelling",
             Self::Noise => "noise control",
             Self::Bass => "enhanced bass",
@@ -150,6 +157,7 @@ impl Feature {
             kind::EQ_RET | kind::LISTENING_MODE_RET => Some(Self::Eq),
             kind::BASS_RET | kind::BASS_STATE => Some(Self::Bass),
             kind::LATENCY_RET | kind::LATENCY_STATE => Some(Self::Latency),
+            kind::POWER_OFF_RET => Some(Self::PowerOff),
             kind::IN_EAR_RET => Some(Self::InEar),
             kind::SPATIAL_RET => Some(Self::Spatial),
             kind::DUAL_RET | kind::DUAL_PUSH => Some(Self::Dual),
@@ -169,6 +177,7 @@ impl Feature {
             | Self::Firmware
             | Self::Eq
             | Self::Latency
+            | Self::PowerOff
             | Self::PersonalizedAnc
             | Self::Spatial
             | Self::Dual
@@ -226,6 +235,7 @@ fn fill_feature(s: &mut DeviceSnapshot, feature: Feature, when: When, error: &Re
         Feature::Eq => on_nothing(s, |n| fill(&mut n.eq_preset, when, error.clone())),
         Feature::InEar => on_nothing(s, |n| fill(&mut n.in_ear_detection, when, error.clone())),
         Feature::Latency => on_nothing(s, |n| fill(&mut n.low_latency, when, error.clone())),
+        Feature::PowerOff => on_nothing(s, |n| fill(&mut n.power_off, when, error.clone())),
         Feature::PersonalizedAnc => {
             on_nothing(s, |n| fill(&mut n.personalized_anc, when, error.clone()));
         }
@@ -377,6 +387,19 @@ fn apply_eq(s: &mut DeviceSnapshot, model: &NothingModel, raw: u8, freshness: Fr
 
 /// Applies a decoded message that carries a reading. `freshness` is `Snapshot` for the reply to
 /// our request and `Live` for a push.
+/// A number that is not one of the app's is not shown as a value, and so not written over.
+fn apply_power_off(s: &mut DeviceSnapshot, standby: bool, minutes: u16, freshness: Freshness) {
+    if POWER_OFF_MINUTES.contains(&minutes) {
+        on_nothing(s, |n| {
+            n.power_off_standby = Some(standby);
+            put(&mut n.power_off, minutes, freshness);
+        });
+    } else {
+        let error = invalid(Feature::PowerOff, u32::from(minutes));
+        fill_feature(s, Feature::PowerOff, When::Always, &error);
+    }
+}
+
 pub(super) fn apply(
     s: &mut DeviceSnapshot,
     model: &NothingModel,
@@ -440,6 +463,7 @@ pub(super) fn apply(
             );
         }),
         Message::Latency(on) => on_nothing(s, |n| put(&mut n.low_latency, on, freshness)),
+        Message::PowerOff { standby, minutes } => apply_power_off(s, standby, minutes, freshness),
         Message::InEar(on) => on_nothing(s, |n| put(&mut n.in_ear_detection, on, freshness)),
         Message::PersonalizedAnc(on) => {
             on_nothing(s, |n| put(&mut n.personalized_anc, on, freshness));

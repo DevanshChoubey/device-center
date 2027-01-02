@@ -1,6 +1,7 @@
 //! What `dcx` prints for Nothing and CMF readings: every value with its freshness, or a dash and
 //! the reason it has none (rules A1, A2). Battery and firmware are the generic lines.
 
+use dc_api::POWER_OFF_WHILE_PLAYING;
 use dc_api::nothing::{
     EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
     NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings, NothingSetting,
@@ -44,6 +45,7 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
             "Low latency mode",
             shown(n, NothingFeature::Latency, &n.low_latency, switch_line),
         ),
+        ("Power-off timer", timer(n)),
         (
             "In-ear detection",
             shown(n, NothingFeature::InEar, &n.in_ear_detection, switch_line),
@@ -84,6 +86,18 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
     all.into_iter()
         .filter_map(|(label, text)| text.map(|t| (label.to_owned(), t)))
         .collect()
+}
+
+/// The timed power off, with what it said before the first change.
+fn timer(n: &NothingReadings) -> Option<String> {
+    shown(n, NothingFeature::PowerOff, &n.power_off, |r| {
+        let says = reading(r, |w| write_state(w, |v| minutes(*v)));
+        let says = match n.power_off_before {
+            Some(before) => format!("{says} (before the first change: {})", minutes(before)),
+            None => says,
+        };
+        format!("{says}  ({POWER_OFF_WHILE_PLAYING})")
+    })
 }
 
 /// The equalizer preset, or why it has no name.
@@ -127,6 +141,9 @@ pub(crate) fn confirmed_value(
         NothingSetting::EqPreset(_) => confirmed(&n.eq_preset, |v| eq(*v)),
         NothingSetting::EnhancedBass(_) => confirmed(&n.enhanced_bass, |v| bass(*v)),
         NothingSetting::LowLatency(_) => confirmed(&n.low_latency, |v| switch(*v)),
+        NothingSetting::PowerOffTime(_) | NothingSetting::PutBackPowerOffTime => {
+            confirmed(&n.power_off, |v| minutes(*v))
+        }
         NothingSetting::InEarDetection(_) => confirmed(&n.in_ear_detection, |v| switch(*v)),
         NothingSetting::SpatialAudio(_) => confirmed(&n.spatial_audio, |v| switch(*v)),
         NothingSetting::Multipoint(_) => confirmed(&n.multipoint, |v| switch(*v)),
@@ -139,6 +156,10 @@ pub(crate) fn confirmed_value(
                 .map_or_else(|| "not reported".to_owned(), |g| action(g.action))
         }),
     }
+}
+
+fn minutes(minutes: u16) -> String {
+    format!("{minutes} minutes")
 }
 
 /// A noise control mode as `dcx set … nothing noise` spells it.

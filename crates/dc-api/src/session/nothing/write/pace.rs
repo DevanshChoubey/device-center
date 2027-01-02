@@ -63,6 +63,9 @@ fn same_shown(a: &NothingReadings, b: &NothingReadings, setting: NothingSetting)
         NothingSetting::EqPreset(_) => same(&a.eq_preset, &b.eq_preset),
         NothingSetting::EnhancedBass(_) => same(&a.enhanced_bass, &b.enhanced_bass),
         NothingSetting::LowLatency(_) => same(&a.low_latency, &b.low_latency),
+        NothingSetting::PowerOffTime(_) | NothingSetting::PutBackPowerOffTime => {
+            same(&a.power_off, &b.power_off)
+        }
         NothingSetting::InEarDetection(_) => same(&a.in_ear_detection, &b.in_ear_detection),
         NothingSetting::SpatialAudio(_) => same(&a.spatial_audio, &b.spatial_audio),
         NothingSetting::Multipoint(_) => same(&a.multipoint, &b.multipoint),

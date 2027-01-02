@@ -2617,8 +2617,8 @@ No new layout: on the earbuds page a group "Touch controls" with one chip row pe
 `edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
 ("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
 "Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
-changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
-in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
+changed, and the change is refused with "this tap or hold is set to something device-center does not set, so it could not be put back;
+change it in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
 
 ## Putting a tap or hold back (Edifier, 2027-01-02, asked for by the coordinator's review)
 
@@ -2627,6 +2627,34 @@ in Edifier's app". Nobody is known to have tried a change, which the page says a
 Before a tap or hold is changed for the first time, what it did is read and kept on this computer. While it does something else, a
 chip row below it, "{the tap}, before the first change", has one chip "Put back: {what it did}". Scene `edifier-touch-before`
 (`brands/edifier.js`), picture `review/edifier-touch-before.png`. The row goes once the earbuds show the old action again.
+
+## Power-off timer on Edifier earbuds (2027-01-02)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation,** with the "Not confirmed: the earbuds report N minutes."
+line and the line for a time that is not one of the chips. Added after that, asked for by the coordinator and approved by them the
+same day: below "Turn off after", "We do not know if it also turns off while music plays."
+
+Opened by the owner on 2027-01-02, relayed by the coordinator. On the earbuds page a group "Power" with one chip row, "Turn off
+after": "Never" and the minutes of the menu that the earbuds name. After a change, "Turn off after, before the first change" with
+the chip "Put back: {what it was}", as for a tap. Scenes `edifier-timer` and `edifier-timer-before` (`brands/edifier.js`),
+picture `review/edifier-timer-before.png`.
+
+A change of it that is not read back says "Not confirmed: the earbuds report {N minutes}." below the chips, as what is read may
+be the time left. A time that is not one of the chips is said as for any value: "Turn off after: 45 minutes. No option is
+selected."
+
+A change over a time that is not ours to write over is refused with "the power-off timer reads {N} minutes, which device-center
+could not put back; change it in Edifier's app" (approved 2027-01-02 by the coordinator, under the owner's delegation; after the review of 05a9ee06).
+
+## Power-off timer on the CMF Headphone Pro (2027-01-02)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that and approved the same day: below "Turn off
+after", "We do not know if it also turns off while music plays."
+
+Opened by the owner on 2027-01-02, relayed by the coordinator. In "Controls" a chip row "Turn off after" with the five times of
+the maker's app (30, 60, 120, 180 and 240 minutes; it has no "never"), and after a change "Turn off after, before the first
+change" with "Put back: {what it was}". Scenes `nothing-cmf-timer` and `nothing-cmf-timer-before` (`brands/nothing.js`), picture
+`review/nothing-cmf-timer-before.png`.
 
 ## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
 

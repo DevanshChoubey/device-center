@@ -19,6 +19,18 @@ fn settings(s: &DeviceSnapshot) -> Vec<String> {
     if edifier_touch || crate::touch::touch_not_tried(s) {
         all.push("touch controls".to_owned());
     }
+    // The same for the power-off timers of Edifier and of the CMF Headphone Pro.
+    let nothing_timer = s
+        .nothing
+        .as_ref()
+        .is_some_and(|n| n.power_off.value().is_some());
+    let edifier_timer = s
+        .edifier
+        .as_ref()
+        .is_some_and(|e| !e.power_off_choices.is_empty());
+    if nothing_timer || edifier_timer {
+        all.push("power-off timer".to_owned());
+    }
     if s.galaxy.is_some() {
         let model = galaxy::models::GALAXY_MODELS
             .iter()

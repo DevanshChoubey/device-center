@@ -19,7 +19,7 @@
 use thiserror::Error;
 
 use super::custom_eq::Bands;
-use super::message::{Request, kind};
+use super::message::{POWER_OFF_MINUTES, Request, kind};
 use super::models::{EXTRA_MODELS, EqPreset, NothingModel};
 use crate::wire::{Basis, Source};
 
@@ -92,6 +92,8 @@ pub enum Feature {
     Gestures,
     /// The list of paired devices.
     PairedDevices,
+    /// The timed power off.
+    PowerOff,
 }
 
 /// A feature turned off on one model.
@@ -235,7 +237,8 @@ pub fn unchecked(model: &NothingModel, feature: Feature) -> Option<&'static str>
         | Feature::InEar
         | Feature::Spatial
         | Feature::Multipoint
-        | Feature::PairedDevices => None,
+        | Feature::PairedDevices
+        | Feature::PowerOff => None,
     };
     if write.is_some_and(|id| rests(model, id)) {
         return None;
@@ -264,6 +267,10 @@ fn value_off(model: &NothingModel, request: Request) -> Option<&'static str> {
         }
         Request::SetGesture(write) => write.fits(model.id),
         Request::SetAnc(raw) => model.noise.mode(raw).is_some(),
+        Request::SetPowerOff { minutes, .. } => {
+            model.caps.power_off && POWER_OFF_MINUTES.contains(&minutes)
+        }
+        Request::PowerOff => model.caps.power_off,
         Request::Protocol
         | Request::ProtocolSet
         | Request::Model
@@ -301,7 +308,8 @@ pub fn preset_off(model: &NothingModel, preset: EqPreset) -> Option<&'static str
 }
 
 /// Every command that changes a setting.
-const SETS: [u16; 11] = [
+const SETS: [u16; 12] = [
+    kind::POWER_OFF_SET,
     kind::ANC_SET,
     kind::PERSONALIZED_ANC_SET,
     kind::EQ_SET,
@@ -360,7 +368,9 @@ pub fn read_only(model: &NothingModel, feature: Feature) -> Option<&'static str>
         | Feature::Spatial
         | Feature::Multipoint
         // A list, not a setting.
-        | Feature::PairedDevices => return None,
+        | Feature::PairedDevices
+        // Only the model that has it is asked at all.
+        | Feature::PowerOff => return None,
     };
     write_off(model, write)
 }
@@ -378,6 +388,7 @@ fn feature(request: Request) -> Option<Feature> {
         Request::Eq { .. } | Request::SetEq { .. } => Some(Feature::Eq),
         Request::Bass | Request::SetBass { .. } => Some(Feature::Bass),
         Request::Latency | Request::SetLatency(_) => Some(Feature::Latency),
+        Request::PowerOff | Request::SetPowerOff { .. } => Some(Feature::PowerOff),
         Request::InEar | Request::SetInEar(_) => Some(Feature::InEar),
         Request::Spatial | Request::SetSpatial(_) => Some(Feature::Spatial),
         Request::Dual | Request::SetDual(_) => Some(Feature::Multipoint),

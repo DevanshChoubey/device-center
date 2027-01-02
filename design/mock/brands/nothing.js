@@ -107,8 +107,19 @@
             { type: "reason", text: "Dirac and Custom are turned off for this model until they are checked on a real device." }, dash("Enhanced bass", OFF), dash("Spatial audio", OFF)] },
           { title: "Controls", rows: [latency(), multi(f)] },
           { title: "Gestures", rows: [...STEM("l", "Left", "up down assist", " none", false), ...STEM("r", "Right", "up down assist", " none", false)] }] } : ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
+      , { id: "ntcmfh", name: "Road Cans", model: "CMF Headphone Pro", brand: "Nothing", cls: "headphones", parts: [{ key: "s", label: "Battery", pct: 66 }], about: { firmware: "1.0.1.52" },
+        /* The timed power off, from the maker's app alone; after a change the value from before is offered below it. */
+        page: () => { const changed = !!fv("ntcmfh.timerbefore", ""); return { groups: [
+          { title: "Controls", rows: [
+            { type: "choice", key: "off", title: "Turn off after", sub: "We do not know if it also turns off while music plays.", value: changed ? "120 minutes" : "60 minutes",
+              options: [["30 minutes"], ["60 minutes"], ["120 minutes"], ["180 minutes"], ["240 minutes"]] },
+            changed && { type: "choice", key: "off-before", title: "Turn off after, before the first change", value: "", offer: true,
+              options: [["Put back: 60 minutes"]] }] }],
+          note: "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: power-off timer. A change counts only when the headphones confirm it." }; } }
     ],
     scenes: {
+      "nothing-cmf-timer": ["CMF Headphone Pro: power-off timer", { dev: "ntcmfh" }],
+      "nothing-cmf-timer-before": ["CMF Headphone Pro: power-off timer after a change", { dev: "ntcmfh", f: { timerbefore: "1" } }],
       "nothing": ["Nothing Ear", { dev: "ntear" }],
       "nothing-nc-wait": ["Mode waiting", { dev: "ntear", f: { nc: "transparency>nc" } }],
       "nothing-nc-failed": ["Mode not confirmed", { dev: "ntear", f: { nc: "transparency!nc" } }],

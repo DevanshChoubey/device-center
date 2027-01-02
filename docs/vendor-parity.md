@@ -482,6 +482,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Advanced equalizer: eight bands with Q, shared by QR code [NO3, NO4] | medium | no; `protocol/nothing/guard/lists.rs` | device, made in the app | not built |
 | Personal Sound: hearing test [NO2] | low | no; `api/nothing.rs` | app, then device | left out: hearing |
 | Gestures [NO5] | medium | yes; `protocol/nothing/gesture.rs` | device | |
+| Timed power off | low | yes on the CMF Headphone Pro; closed on the two Headphone (a), where the readings disagree; `protocol/nothing/guard/lists.rs` | device | nobody is known to have tried it; whether it also runs while music plays is not known |
 | Low lag mode, dual connection [NO4] | medium | yes; not where a change restarts the device; `api/nothing.rs` | device | |
 | Choosing a paired device | medium | no; `protocol/nothing/guard/lists.rs` | device | never sent |
 | Find My Earbud [NO1] | low | no; `protocol/nothing/guard/lists.rs` | device | a loud sound; the sources disagree |

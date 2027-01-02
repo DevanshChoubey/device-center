@@ -50,7 +50,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | Samsung Galaxy Buds | 15, of these 1 by name only | 14: noise cancelling or ambient sound, and more by model |
 | Apple AirPods, Beats | 31. AirPods on Linux, and on macOS once chosen (never tried on a Mac); the battery of 11 Beats also on Windows and macOS | 19: noise control on 15; some also volume, conversation and press settings |
 | Bose | 21, of these 4 by name only | 14 |
-| Nothing, CMF | 21 | 21: noise control, equalizer and more, by model |
+| Nothing, CMF | 21 | 21: noise control, equalizer and more, by model; the CMF Headphone Pro also its power-off timer |
 | OnePlus | 32 | 18, and some settings on 13 more |
 | OPPO | 58 | 13, and some settings on 37 more |
 | realme | 45 | 23, and some settings on 11 more |
@@ -63,7 +63,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | vivo, iQOO | 43 | 43: by model; 38 of them only from the maker's own list |
 | Jabra | 33 | 33: noise control, equalizer and more, by model |
 | JBL | 76, of these 65 on Linux only | 76: noise control, equalizer presets and more, by model |
-| Edifier | 42, of these 9 by name only | 12: noise control; on 19 more noise control and touch controls, if the device says it has them |
+| Edifier | 42, of these 9 by name only | 12: noise control; on 19 more noise control, touch controls and a power-off timer, if the device says it has them |
 | Cambridge Audio | 8, of these 2 by name only | 6 |
 | 1MORE, Technics, Moondrop, Motorola, Baseus | 126 | 97: by model |
 | Shokz, Skullcandy | 26 | 15: some Shokz models |

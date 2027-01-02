@@ -20,8 +20,10 @@ use super::catalog::{FAMILY, Protocol};
 use super::frame::assemble_in;
 use super::messages::{
     BATTERY, CAPABILITY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET,
-    Request, SOUND_QUERY, SOUND_SET, TOUCH_QUERY, TOUCH_SET, VERSION,
+    Request, SOUND_QUERY, SOUND_SET, TIMER_OFF, TIMER_QUERY, TIMER_SET, TOUCH_QUERY, TOUCH_SET,
+    VERSION,
 };
+use super::timer;
 use super::touch::{self, Gesture, TouchRow};
 use crate::wire::Source;
 
@@ -265,6 +267,38 @@ pub static TOUCH_FROM_THE_APP: &[(u8, Source)] = &[
     ),
 ];
 
+/// The commands of the automatic power-off timer, which rest on the maker's own app alone. Opened by the owner on
+/// 2027-01-02. None of them turns the earbuds off at once: that is `CE`, which is never sent.
+pub static TIMER_FROM_THE_APP: &[(u8, Source)] = &[
+    (
+        TIMER_SET,
+        Source::Command {
+            name: "CommandManager.setTimedShutdown (auto_power_off_set, 209), two bytes of minutes",
+            id: TIMER_SET as u16,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L120",
+            date: "2027-01-02",
+        },
+    ),
+    (
+        TIMER_OFF,
+        Source::Command {
+            name: "CommandManager.closeTimedShutdown (auto_power_off_cancel, 210)",
+            id: TIMER_OFF as u16,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L122",
+            date: "2027-01-02",
+        },
+    ),
+    (
+        TIMER_QUERY,
+        Source::Command {
+            name: "CommandManager.getTimedShutdown (auto_power_off_query, 211)",
+            id: TIMER_QUERY as u16,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L120",
+            date: "2027-01-02",
+        },
+    ),
+];
+
 /// A change of one model that rests on the maker's own app alone (rule H2: one official source is enough).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FromTheApp {
@@ -351,21 +385,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         name: "start pairing again",
         why: DANGER,
     },
-    NeverSent {
-        command: 0xD1,
-        name: "power-off timer",
-        why: DANGER,
-    },
-    NeverSent {
-        command: 0xD2,
-        name: "power-off timer",
-        why: DANGER,
-    },
-    NeverSent {
-        command: 0xD3,
-        name: "power-off timer",
-        why: DANGER,
-    },
 ];
 
 /// Why the guard refused a request.
@@ -427,6 +446,17 @@ pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refu
         } => touch_row(protocol, group, gesture)
             .and_then(|row| row.settable(action))
             .map(|index| (TOUCH_SET, vec![gesture.wire(), index])),
+        Request::Timer => ask(TIMER_QUERY, protocol.asks_group),
+        Request::SetTimer { group, minutes } => protocol
+            .asks_group
+            .then(|| timer::durations(group))
+            .flatten()
+            .and_then(|menu| match minutes {
+                0 => Some((TIMER_OFF, Vec::new())),
+                _ => menu
+                    .contains(&minutes)
+                    .then(|| (TIMER_SET, minutes.to_be_bytes().to_vec())),
+            }),
     };
     let (command, payload) = built.ok_or(Refusal::NotOnModel)?;
     assemble_in(protocol.dialect, command, &payload).ok_or(Refusal::TooLong)
@@ -548,6 +578,54 @@ mod tests {
     fn what_may_be_pairing_is_never_written() {
         assert!(!TouchAction::ConnectionMode.writable());
         assert!(!TouchAction::BluetoothMode.writable());
+    }
+
+    // derived-upstream: PairFree 67877f47 `EdifierSession.kt` `AUTO_POWER_OFF_MENUS` and `data/edifier/commands.json`
+    // (`auto_power_off`, 211/209; `auto_power_off_cancel`, 210). Opened by the owner on 2027-01-02.
+    #[test]
+    fn the_power_off_timer_takes_the_apps_durations_and_nothing_turns_the_earbuds_off() {
+        let listed = MODELS
+            .iter()
+            .find(|m| m.protocol.asks_group)
+            .unwrap()
+            .protocol;
+        let set = |group, minutes| encode_for(listed, Request::SetTimer { group, minutes });
+        for (group, menu) in [
+            (1, &[10, 20, 30, 60, 90][..]),
+            (2, &[5, 15, 30, 60, 180]),
+            (3, &[10, 20, 30, 60, 120, 180]),
+        ] {
+            assert_eq!(timer::durations(group), Some(menu));
+            for minutes in 1..=400_u16 {
+                let built = set(group, minutes);
+                assert_eq!(built.is_ok(), menu.contains(&minutes), "{group} {minutes}");
+                if let Ok(bytes) = built {
+                    assert_eq!((bytes[2], &bytes[5..7]), (0xD1, &minutes.to_be_bytes()[..]));
+                }
+            }
+            // Off has a command of its own, with nothing after it.
+            let bytes = set(group, 0).unwrap();
+            assert_eq!((bytes[2], bytes[4]), (0xD2, 0), "{bytes:02X?}");
+        }
+        assert_eq!(set(0, 30), Err(Refusal::NotOnModel));
+        assert_eq!(set(4, 30), Err(Refusal::NotOnModel));
+        let bytes = encode_for(listed, Request::Timer).unwrap();
+        assert_eq!((bytes[2], bytes[4]), (0xD3, 0));
+        assert_eq!(encode(Request::Timer), Err(Refusal::NotOnModel));
+        for command in [0xD1, 0xD2, 0xD3] {
+            let from_app = TIMER_FROM_THE_APP.iter().find(|(c, _)| *c == command);
+            assert!(
+                from_app.is_some_and(|(c, s)| s.agrees_id(u16::from(*c))),
+                "{command:02X}"
+            );
+        }
+        // Powering off now, disconnecting, pairing and the factory reset stay closed.
+        for command in [0x07, 0xCA, 0xCD, 0xCE, 0xCF] {
+            assert!(
+                NEVER_SENT.iter().any(|n| n.command == command),
+                "{command:02X}"
+            );
+        }
     }
 
     const TABLE_HASH: u64 = 0xDAAF_91AC_3D2B_002B;

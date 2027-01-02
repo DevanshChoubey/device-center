@@ -12,7 +12,12 @@ use crate::nothing::models::{NOTHING_MODELS, model_by_id};
 mod makers_list;
 
 /// One of each request, with both equalizer kinds.
-const EVERY_REQUEST: [Request; 28] = [
+const EVERY_REQUEST: [Request; 30] = [
+    Request::PowerOff,
+    Request::SetPowerOff {
+        standby: false,
+        minutes: 30,
+    },
     Request::Protocol,
     Request::ProtocolSet,
     Request::Model,
@@ -90,6 +95,12 @@ fn every_sent_id_has_a_second_source_that_agrees() {
             // looked up later than the rest.
             let later = [0xC018, 0xC028, 0xC044, 0xF003, 0xF041].contains(&s.id);
             let read = if later { "2026-12-21" } else { "2026-12-05" };
+            // The timed power off was opened later still.
+            let read = if [0xC011, 0xF00B].contains(&s.id) {
+                "2027-01-02"
+            } else {
+                read
+            };
             assert_eq!(date, read, "{label}");
         }
     }
@@ -642,6 +653,8 @@ fn every_official_row_is_on_the_makers_list() {
             // The rows of `accepted` and the modes: the next test, and `NC_LEVELS`.
             kind::GESTURES_SET => assert!(!row.controls.is_empty(), "{label}"),
             kind::ANC_SET => assert_eq!(r.model, 0xB192, "{label}"),
+            // Two other rows name it, and the reading of the app says that only this model has it: those stay closed.
+            kind::POWER_OFF_SET => assert!(row.power_off && r.model == 0xB175, "{label}"),
             other => panic!("no column for {other:#06x}"),
         }
     }
@@ -728,4 +741,37 @@ fn an_ear_3_gets_twice_the_bass_level() {
         bass.frame(model_by_id(0xB173), 9).unwrap(),
         encode(0xF051, 9, &[1, 6]).unwrap()
     );
+}
+
+// derived-upstream: PairFree 67877f47 `docs/nothing/PROTOCOL.md` L313-L314 and `NothingSession.kt` L606-L611. Opened by the owner
+// on 2027-01-02.
+#[test]
+fn the_timed_power_off_is_asked_and_set_on_the_cmf_headphone_pro_alone() {
+    let cmf = model_by_id(0xB175).unwrap();
+    let set = |standby, minutes| Request::SetPowerOff { standby, minutes };
+    assert_eq!(set(false, 240).payload(), [0, 240, 0]);
+    assert_eq!(set(true, 30).payload(), [1, 30, 0]);
+    assert_eq!(Request::PowerOff.payload(), [] as [u8; 0]);
+    assert!(check_request(Request::PowerOff, Some(cmf)).is_ok());
+    for minutes in 0..=300 {
+        let ok = [30, 60, 120, 180, 240].contains(&minutes);
+        assert_eq!(
+            check_request(set(false, minutes), Some(cmf)).is_ok(),
+            ok,
+            "{minutes}"
+        );
+    }
+    for model in NOTHING_MODELS.iter().filter(|m| m.id != 0xB175) {
+        assert!(
+            check_request(Request::PowerOff, Some(model)).is_err(),
+            "{:04X}",
+            model.id
+        );
+        assert!(
+            check_request(set(false, 30), Some(model)).is_err(),
+            "{:04X}",
+            model.id
+        );
+    }
+    assert!(check_request(set(false, 30), None).is_err());
 }

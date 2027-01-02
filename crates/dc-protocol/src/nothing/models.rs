@@ -153,6 +153,8 @@ pub struct NothingCaps {
     pub low_latency: bool,
     /// `spatialAudioSwitch`.
     pub spatial_audio: bool,
+    /// `powerOffTime`: the timed power off.
+    pub power_off: bool,
     /// `dualConnection`.
     pub dual_connection: bool,
     /// `dualConnectionReboot`: changing multipoint reboots the device.
@@ -299,6 +301,7 @@ const NONE: NothingCaps = NothingCaps {
     in_ear_detection: false,
     low_latency: false,
     spatial_audio: false,
+    power_off: false,
     dual_connection: false,
     dual_connection_reboot: false,
     no_utc_time_update: false,
@@ -454,6 +457,7 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
             enhanced_bass: Some(5),
             in_ear_detection: true,
             low_latency: true,
+            power_off: true,
             dual_connection: true,
             ..NONE
         },

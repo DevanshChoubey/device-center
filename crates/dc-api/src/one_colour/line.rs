@@ -263,6 +263,7 @@ pub(super) fn ended(error: &ApiError, gone: bool) -> End {
         ApiError::FeatureNotOnModel { .. }
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
+        | ApiError::TimerNotOurs { .. }
         | ApiError::ChangedMore { .. }
         | ApiError::SentInPart
         | ApiError::ControlChannelBusy
