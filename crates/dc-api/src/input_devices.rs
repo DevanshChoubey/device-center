@@ -53,8 +53,9 @@ pub use dc_core::input::{
 pub use dc_core::input_keys::{
     ComputerKey, Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
     KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeySet, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction, OtherAction,
-    PairRoom, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves, SecondPress,
+    KeyPosition, KeyProfiles, KeySet, KeyStroke, KeysFor, MediaKey, MoreKeys, MouseButton,
+    MouseFunction, OtherAction, PairRoom, PairWays, PressDepth, RapidDistances, RapidMove,
+    RapidMoves, SecondPress,
 };
 pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
@@ -70,7 +71,9 @@ pub use json::{
     macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_colours::{
-    KEY_COLOURS_NOT_TRIED, KeyColours, Painted, has_key_colours, key_colour_shown,
+    KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours, Painted, ZONE_EFFECTS,
+    ZONES_ARE_CHANGED, ZONES_NOT_TRIED, ZoneLook, Zones, has_key_colours, key_colour_in_565,
+    key_colour_shown, key_lights_seen,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
@@ -96,8 +99,9 @@ pub use trials::{
     trial_words,
 };
 pub use unread::{
-    KEEP_PROFILE_WARNING, Sending, SentNote, Unread, UnreadOffer, keeps_by_switching_profiles,
-    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
+    KEEP_PROFILE_WARNING, LIGHT_COLOURS, Sending, SentNote, Unread, UnreadOffer,
+    keeps_by_switching_profiles, not_tried_to_send, unread_line, unread_offers, unread_title,
+    unread_value,
 };
 pub use words::{
     colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,
@@ -1198,6 +1202,8 @@ mod tests_logitech;
 mod tests_macros;
 #[cfg(test)]
 mod tests_mchose;
+#[cfg(test)]
+mod tests_mchose_he;
 #[cfg(test)]
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]

@@ -23,10 +23,10 @@ pub use keys::{
     DeeperView, DepthCell, DepthSlider, DepthView, Drawing, ForAll, GUARD_TITLE, JOBS_ROW,
     JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, KeepRow, KeyAsk, KeyAsks, KeyCell,
     KeysPage, KeysView, LayerPart, LineAt, MacroChips, OlderCopies, Opened, PRESSES, PUT_BACK,
-    PairWay, Picked, Picks, ProfileDepthView, PutBack, READY, READY_LEAD, RapidWay, ReadyChange,
-    ReadyList, ReadyView, SecondKey, Slides, TapTime, Target, Together, TogetherDraft, depth_mark,
-    depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part, put_back,
-    ready_list, ready_name, ready_page, ready_sub,
+    PairWay, Picked, Picks, ProfileDepthView, ProfilePick, PutBack, READY, READY_LEAD, RapidWay,
+    ReadyChange, ReadyList, ReadyView, SecondKey, Slides, TapTime, Target, Together, TogetherDraft,
+    depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part,
+    put_back, ready_list, ready_name, ready_page, ready_sub,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{

@@ -17,6 +17,10 @@ pub enum LayerKey {
     Held(u8),
     /// One press switches this layer on, the next one off.
     OnOff(u8),
+    /// This layer is on for the next key that is pressed, and then off again. Also called one-shot layer.
+    ForNext(u8),
+    /// These modifiers, as in [`KeyStroke`](crate::input_keys::KeyStroke), count for the next key that is pressed. Also called one-shot modifier.
+    HeldForNext(u8),
     /// A tap types this key, and held it is these modifiers.
     TapOrHold {
         /// The number of the key on the keyboard page of the USB HID usage tables.
@@ -39,7 +43,8 @@ impl LayerKey {
     pub const fn leads_to(self) -> Option<u8> {
         match self {
             Self::Held(layer) | Self::OnOff(layer) | Self::TapOrLayer { layer, .. } => Some(layer),
-            Self::Below | Self::TapOrHold { .. } => None,
+            // It goes off by itself, so it needs no way back.
+            Self::Below | Self::ForNext(_) | Self::TapOrHold { .. } | Self::HeldForNext(_) => None,
         }
     }
 
@@ -48,7 +53,11 @@ impl LayerKey {
     pub const fn tap(self) -> Option<u8> {
         match self {
             Self::TapOrHold { tap, .. } | Self::TapOrLayer { tap, .. } => Some(tap),
-            Self::Below | Self::Held(_) | Self::OnOff(_) => None,
+            Self::Below
+            | Self::Held(_)
+            | Self::OnOff(_)
+            | Self::ForNext(_)
+            | Self::HeldForNext(_) => None,
         }
     }
 }
@@ -157,6 +166,11 @@ impl KeyLayers {
         {
             return Err(NoWay::LeadsHere(from));
         }
+        if let Some(LayerKey::ForNext(target)) = wanted
+            && (target <= layer || target >= self.count)
+        {
+            return Err(NoWay::NoSuchLayer);
+        }
         let Some(target) = wanted.and_then(LayerKey::leads_to) else {
             return Ok(());
         };
@@ -182,7 +196,13 @@ impl KeyLayers {
         match below {
             Some(LayerKey::OnOff(_)) => true,
             Some(LayerKey::Held(to) | LayerKey::TapOrLayer { layer: to, .. }) => to == layer,
-            Some(LayerKey::Below | LayerKey::TapOrHold { .. }) | None => false,
+            Some(
+                LayerKey::Below
+                | LayerKey::ForNext(_)
+                | LayerKey::TapOrHold { .. }
+                | LayerKey::HeldForNext(_),
+            )
+            | None => false,
         }
     }
 

@@ -267,3 +267,17 @@ fn only_the_three_keyboards_and_only_the_firmware_that_was_read() {
         assert!(tell(model(0x1614), firmware, Lights::Own).is_none());
     }
 }
+
+// derived-upstream: `flozz/rivalcfg` 189ff05f, `devices/aerox3_wireless_wired.py` (`21 01 zone`), and `gort818/aerox3-wireless` aa1020d4,
+// `aerox3-wireless.txt` L17-L23: "61 01 00 ff 00 00, first led red".
+#[test]
+fn an_aerox_3_wireless_gets_the_colour_of_one_light() {
+    let receiver = bytes(send(model(0x1838), Unread::TopLight, 1));
+    assert_eq!(receiver[..6], [0x61, 1, 0, 255, 0, 0]);
+    let cable = bytes(send(model(0x183A), Unread::BottomLight, 6));
+    assert_eq!(cable[..6], [0x21, 1, 2, 0, 0, 255]);
+    // No other colour than those of the list, and no other model.
+    assert!(send(model(0x1838), Unread::TopLight, 10).is_none());
+    assert!(send(model(0x1852), Unread::TopLight, 1).is_none());
+    assert!(send(model(0x1878), Unread::TopLight, 1).is_none());
+}

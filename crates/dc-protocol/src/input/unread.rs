@@ -26,7 +26,27 @@ pub enum Unread {
     SleepAfter,
     /// Seconds without use until its lights get dark; 0 is never. The same command sets full brightness.
     DimAfter,
+    /// The colour of the upper light of its strip, by its number in [`LIGHT_COLOURS`]. Not kept without power.
+    TopLight,
+    /// The same of the middle one.
+    MiddleLight,
+    /// The same of the lower one.
+    BottomLight,
 }
+
+/// The colours that can be sent to a light, each with its red, green and blue; the first is dark.
+pub const LIGHT_COLOURS: &[(&str, [u8; 3])] = &[
+    ("off", [0, 0, 0]),
+    ("red", [255, 0, 0]),
+    ("orange", [255, 128, 0]),
+    ("yellow", [255, 255, 0]),
+    ("green", [0, 255, 0]),
+    ("cyan", [0, 255, 255]),
+    ("blue", [0, 0, 255]),
+    ("purple", [128, 0, 255]),
+    ("pink", [255, 0, 128]),
+    ("white", [255, 255, 255]),
+];
 
 /// One of them, with the values that are offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

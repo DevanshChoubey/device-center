@@ -36,6 +36,7 @@ const RATE: u8 = 0x2B;
 const STAGES: u8 = 0x2D;
 const SLEEP: u8 = 0x29;
 const LIGHT: u8 = 0x23;
+const COLOUR: u8 = 0x21;
 const KEEP: u8 = 0x11;
 const KEEP_OLD: u8 = 0x09;
 const OLD_RATE: u8 = 0x04;
@@ -192,6 +193,8 @@ const WIRED_RATES: [(u16, u8); 4] = [(125, 4), (250, 3), (500, 2), (1000, 1)];
 const DPIS: &[u16] = &[400, 800, 1200, 1600, 2400, 3200];
 const MINUTES: &[u16] = &[0, 1, 5, 10, 20];
 const DIMS: &[u16] = &[0, 30, 60, 300];
+/// The numbers of [`crate::input::unread::LIGHT_COLOURS`].
+const COLOURS: &[u16] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 const RATE_OFFER: UnreadOffer = UnreadOffer {
     what: Unread::PollingRate,
@@ -213,6 +216,35 @@ const OFFERS: &[UnreadOffer] = &[
         values: DIMS,
     },
 ];
+
+/// The lights of an Aerox 3 Wireless: its strip has three.
+const LIT: &[UnreadOffer] = &[
+    RATE_OFFER,
+    DPI_OFFER,
+    UnreadOffer {
+        what: Unread::SleepAfter,
+        values: MINUTES,
+    },
+    UnreadOffer {
+        what: Unread::DimAfter,
+        values: DIMS,
+    },
+    UnreadOffer {
+        what: Unread::TopLight,
+        values: COLOURS,
+    },
+    UnreadOffer {
+        what: Unread::MiddleLight,
+        values: COLOURS,
+    },
+    UnreadOffer {
+        what: Unread::BottomLight,
+        values: COLOURS,
+    },
+];
+
+/// The Aerox 3 Wireless whose strip two sources describe. The Dragon Lore by its receiver gets nothing.
+const LIT_MICE: [u16; 3] = [0x1838, 0x183A, 0x187A];
 
 const fn listed(command: u8, name: &'static str, checked: &'static str, other: Proof) -> Sent {
     Sent {
@@ -291,6 +323,18 @@ pub(in crate::input) static SENT: &[Sent] = &[
         seen(gort!("#L88-L96")),
     ),
     listed(
+        COLOUR,
+        "send the colour of a light, by cable",
+        steelmc!("mice.json#L335"),
+        code(rivalcfg!("aerox3_wireless_wired.py#L53-L79")),
+    ),
+    listed(
+        COLOUR | BY_RECEIVER,
+        "send the colour of a light, by receiver",
+        steelmc!("mice.json#L775"),
+        seen(gort!("#L17-L23")),
+    ),
+    listed(
         KEEP,
         "keep what it has now",
         steelmc!("mice.json#L335"),
@@ -336,6 +380,9 @@ pub(in crate::input) static SENT: &[Sent] = &[
 
 /// What can be sent to the mouse with this product id.
 pub(in crate::input) fn offers(product: u16) -> &'static [UnreadOffer] {
+    if LIT_MICE.contains(&product) {
+        return LIT;
+    }
     settings(product).map_or(&[], |m| match m.1 {
         Way::Receiver | Way::Cable => OFFERS,
         Way::Core | Way::Air | Way::Old => &[RATE_OFFER, DPI_OFFER],
@@ -367,6 +414,12 @@ pub(in crate::input) fn report(model: &Model, what: Unread, value: u16) -> Optio
     mouse_report(way, what, value).map(|bytes| packet(&bytes))
 }
 
+/// `21 01 zone red green blue`: the colour of one of the three lights.
+fn colour(zone: u8, value: u16) -> Option<Vec<u8>> {
+    let (_, [r, g, b]) = crate::input::unread::LIGHT_COLOURS.get(usize::from(value))?;
+    Some(vec![COLOUR, 1, zone, *r, *g, *b])
+}
+
 fn mouse_report(way: Way, what: Unread, value: u16) -> Option<Vec<u8>> {
     let time = |unit: u32| {
         let [a, b, c, _] = u32::from(value).checked_mul(unit)?.to_le_bytes();
@@ -386,8 +439,18 @@ fn mouse_report(way: Way, what: Unread, value: u16) -> Option<Vec<u8>> {
         (Unread::DimAfter, Way::Receiver | Way::Cable) => {
             [&[LIGHT, 0x0F, 1, 0, 0][..], &time(1000)?].concat()
         }
+        (Unread::TopLight, Way::Receiver | Way::Cable) => colour(0, value)?,
+        (Unread::MiddleLight, Way::Receiver | Way::Cable) => colour(1, value)?,
+        (Unread::BottomLight, Way::Receiver | Way::Cable) => colour(2, value)?,
         (Unread::PollingRate, Way::Five)
-        | (Unread::SleepAfter | Unread::DimAfter, Way::Core | Way::Air | Way::Five | Way::Old) => {
+        | (
+            Unread::SleepAfter
+            | Unread::DimAfter
+            | Unread::TopLight
+            | Unread::MiddleLight
+            | Unread::BottomLight,
+            Way::Core | Way::Air | Way::Five | Way::Old,
+        ) => {
             return None;
         }
     };

@@ -39,7 +39,7 @@ impl From<u8> for KeyPosition {
 }
 
 /// Some keys of one keyboard, for a change of all of them at once. In the order of their places, whatever order they were added in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct KeySet([u64; 4]);
 
 impl KeySet {
@@ -106,6 +106,38 @@ pub struct MoreKeys {
     /// The layers that a key can lead to, on a keyboard where that is known.
     pub layers: Option<KeyLayers>,
     /// Nobody is known to have tried these on the model.
+    pub not_tried: bool,
+    /// The profiles of a keyboard whose keys are kept by profile, where another one can be put in use from here.
+    pub profiles: Option<KeyProfiles>,
+    /// Keys with half of a second job, as a change leaves them that was cut off. Taking the job off gives them back what they had. A
+    /// change leaves two such keys at most; where there are more, the others show once these are mended.
+    pub half: [Option<KeyPosition>; 2],
+    /// Which computer the keymap in use is for.
+    pub keys_for: KeysFor,
+    /// The saved copy does not say which keys it is of, so no key is changed against it until a new one is made.
+    pub no_keys_in_copy: bool,
+    /// The keys of changes that the keyboard did not confirm and that are not known to be whole since.
+    pub unfinished: KeySet,
+}
+
+/// The computer a keymap is for, on a keyboard that has one for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeysFor {
+    /// Windows and Linux, and every keyboard that does not say.
+    #[default]
+    Windows,
+    /// A Mac. Nothing says what its keys did when the keyboard was new.
+    Mac,
+}
+
+/// The profiles that a keyboard goes through, and which one is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyProfiles {
+    /// The one in use, counted from 0 in the order the keyboard has them.
+    pub in_use: u8,
+    /// How many there are.
+    pub count: u8,
+    /// Nobody is known to have changed the one in use on the model.
     pub not_tried: bool,
 }
 
@@ -568,7 +600,7 @@ pub enum KeyJob {
     TapHold {
         /// What a tap types.
         tap: KeyStroke,
-        /// How long a tap is at most, in milliseconds.
+        /// How long a tap is at most, in milliseconds; 0 where the keyboard has its own time ([`KeyJobs::own_tap_time`]).
         within: u16,
     },
     /// One press turns it on and the next one off. Also called toggle.
@@ -661,6 +693,9 @@ pub struct KeyJobs {
     pub by_letter: Option<PairRoom>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
+    /// How long a tap is at most is the keyboard's own and cannot be chosen: [`KeyJob::TapHold::within`] is then 0.
+    #[serde(default)]
+    pub own_tap_time: bool,
     /// A key can do several things by how deep it is; `None` where it cannot, or that is not known.
     #[serde(default)]
     pub by_depth: Option<DepthJobs>,

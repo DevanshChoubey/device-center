@@ -94,7 +94,9 @@ fn group_of(what: Unread) -> &'static str {
         Unread::PollingRate => "Connection",
         Unread::Dpi => "Pointer",
         Unread::SleepAfter => "Power",
-        Unread::DimAfter => "Lighting",
+        Unread::DimAfter | Unread::TopLight | Unread::MiddleLight | Unread::BottomLight => {
+            "Lighting"
+        }
     }
 }
 

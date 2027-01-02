@@ -10,6 +10,7 @@ use dc_core::input::Colour;
 use dc_core::input_keys::KeyPosition;
 use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::key_colours::{self, End, LightCopy, Talk, Wish};
+pub use dc_protocol::input::key_colours::{ZONE_EFFECTS, ZONES_ARE_CHANGED, ZoneLook};
 use serde::{Deserialize, Serialize};
 
 use super::backups::Failure;
@@ -30,17 +31,38 @@ const OTHER: &str =
     "another Device Center, the app or dcx, changes such colours now; try again when it is done";
 const NO_ORIGINAL: &str = "nothing was changed here, so there is nothing to put back";
 
+/// The zones of a keyboard: each key is in one, and each zone has an effect of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Zones {
+    /// The zone of each key, from 0; empty for a keyboard without zones.
+    pub keys: Vec<(KeyPosition, u8)>,
+    /// What each zone shows, and how many more effects take turns with it in the maker's app.
+    pub looks: Vec<(ZoneLook, usize)>,
+    /// Whether the keyboard shows the zones: its effect is the one for them.
+    pub shown: bool,
+    /// Whether the zones or their effects are others than before the first change here.
+    pub changed: bool,
+}
+
 /// The colours of the keys, as the keyboard said at that time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyColours {
     /// Each key that has a light, with its colour at full brightness.
     pub keys: Vec<(KeyPosition, Colour)>,
-    /// Whether the keyboard shows them: another effect hides them.
-    pub shown: bool,
+    /// Whether the keyboard shows them: another effect hides them. `None` where its effect does not say.
+    pub shown: Option<bool>,
     /// What the keys had before the first change here; empty when nothing was changed here.
     pub originals: Vec<(KeyPosition, Colour)>,
     /// Whether the effect is another one than before that change.
     pub other_effect: bool,
+    /// The brightness of the whole light, where it is changed on this page.
+    pub brightness: Option<u8>,
+    /// What it was before the first change here; `None` when nothing was changed here.
+    pub original_brightness: Option<u8>,
+    /// The most that the brightness can be now, where something keeps it under the whole: a Wooting in Tachyon mode.
+    pub most_brightness: Option<u8>,
+    /// The zones, on a keyboard that has them; else empty.
+    pub zones: Zones,
     /// When it was asked.
     pub read_at: Timestamp,
     /// The keyboard was not away since then.
@@ -48,6 +70,14 @@ pub struct KeyColours {
 }
 
 impl KeyColours {
+    /// Whether the keyboard stores a change before it can be asked whether it took it, as a Wooting does: what it took is then kept,
+    /// also when it did not take everything.
+    #[must_use]
+    pub fn stores_before_reading(&self) -> bool {
+        // Only such a keyboard does not say whether the colours are seen.
+        self.shown.is_none()
+    }
+
     /// The keys that have another colour than before the first change here.
     #[must_use]
     pub fn changed(&self) -> Vec<KeyPosition> {
@@ -59,9 +89,27 @@ impl KeyColours {
     }
 }
 
+/// Said wherever zones can be changed.
+pub const ZONES_NOT_TRIED: &str = "As far as we know, nobody has tried to change the zones of this model with another program than the maker's.";
+
 /// Said wherever they can be changed: the maker's firmware says how, and nobody was seen to do it with another program.
 pub const KEY_COLOURS_NOT_TRIED: &str =
     "As far as we know, nobody has tried to change the colours of single keys on this model yet.";
+
+/// Said on a Wooting on which nobody saw which light belongs to which key.
+pub const KEY_LIGHTS_NOT_SEEN: &str = "Which light belongs to which key was seen on a 60HE+ only: look whether the right key lights up.";
+
+/// Whether somebody saw on this model which light belongs to which key; asked of keyboards that store before they can be asked.
+#[must_use]
+pub fn key_lights_seen((_, product): (u16, u16)) -> bool {
+    product & 0xFFF0 == 0x1320
+}
+
+/// How a keyboard with 16-bit colours, such as a Wooting, shows `colour`.
+#[must_use]
+pub fn key_colour_in_565(colour: Colour) -> Colour {
+    key_colours::shown_in_565(colour)
+}
 
 /// How a key shows `colour`; `None` for black, which no light shows.
 #[must_use]
@@ -101,6 +149,15 @@ pub(super) enum Paint {
     Show,
     /// The effect of then.
     OldEffect,
+    /// The brightness of the whole light.
+    Brightness(u8),
+    /// These keys in this zone.
+    Zone(Vec<KeyPosition>, u8),
+    /// What this zone shows.
+    Look(u8, ZoneLook),
+    ShowZones,
+    /// The zones and their effects of before the first change.
+    ZonesBack,
 }
 
 #[derive(Default)]
@@ -152,9 +209,19 @@ impl Shared {
     ) {
         let colours = KeyColours {
             keys: said.keys(),
-            shown: said.are_shown(),
+            shown: said.knows_effect().then(|| said.are_shown()),
             originals: kept.map_or_else(Vec::new, |kept| said.colours_in(kept)),
             other_effect: kept.is_some_and(|kept| !said.has_the_effect_of(kept)),
+            brightness: said.brightness(),
+            most_brightness: said.most_brightness(),
+            original_brightness: kept
+                .and_then(dc_protocol::input::key_colours::KeyColours::brightness_in),
+            zones: Zones {
+                keys: said.zones(),
+                looks: said.looks(),
+                shown: said.are_zones_shown(),
+                changed: kept.is_some_and(|kept| !said.has_the_zones_of(kept)),
+            },
             read_at,
             current: true,
         };
@@ -204,6 +271,41 @@ impl InputDevices {
         self.paint(id, Paint::OldEffect)
     }
 
+    /// Sets the brightness of the whole light, from 0 to 255, on a keyboard that has it here.
+    #[must_use]
+    pub fn set_key_brightness(&self, id: DeviceId, brightness: u8) -> Ticket<Painted> {
+        self.paint(id, Paint::Brightness(brightness))
+    }
+
+    /// Puts these keys in the zone `zone`, from 0.
+    #[must_use]
+    pub fn put_keys_in_zone(
+        &self,
+        id: DeviceId,
+        keys: Vec<KeyPosition>,
+        zone: u8,
+    ) -> Ticket<Painted> {
+        self.paint(id, Paint::Zone(keys, zone))
+    }
+
+    /// Has the zone `zone` show `look`, and nothing else in turn with it.
+    #[must_use]
+    pub fn set_zone_look(&self, id: DeviceId, zone: u8, look: ZoneLook) -> Ticket<Painted> {
+        self.paint(id, Paint::Look(zone, look))
+    }
+
+    /// Chooses the effect that shows the zones.
+    #[must_use]
+    pub fn show_zones(&self, id: DeviceId) -> Ticket<Painted> {
+        self.paint(id, Paint::ShowZones)
+    }
+
+    /// Puts back the zones and their effects of before the first change here.
+    #[must_use]
+    pub fn put_zones_back(&self, id: DeviceId) -> Ticket<Painted> {
+        self.paint(id, Paint::ZonesBack)
+    }
+
     fn paint(&self, id: DeviceId, paint: Paint) -> Ticket<Painted> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
@@ -222,7 +324,9 @@ impl Worker {
         let said = desk.ask_key_colours(known, slot)?;
         let dir = shared.key_colours().dir.clone();
         let kept = dir.and_then(|dir| load(&dir).ok()).unwrap_or_default();
-        let kept = kept.iter().find(|k| k.device == id).map(|k| &k.had);
+        let mut all = kept.iter();
+        let kept = all.find(|k| k.device == id && k.had.profile() == said.profile());
+        let kept = kept.map(|k| &k.had);
         shared.take_key_colours(id, &said, kept, desk.clock.now());
         Ok(())
     }
@@ -234,33 +338,37 @@ impl Worker {
         let _lock = whole::lock(&dir, LOCK)
             .map_err(|_| refused(NOT_KEPT))?
             .ok_or(refused(OTHER))?;
-        let mut all = load(&dir).map_err(|_| refused(UNREADABLE))?;
+        let all = load(&dir).map_err(|_| refused(UNREADABLE))?;
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
-        let old = all.iter().find(|k| k.device == id).map(|k| k.had.clone());
+        // Where each profile has lights of its own, which one is in use says which copy counts.
+        let said = key_colours::has_profiles(known.interface.model)
+            .then(|| desk.ask_key_colours(known, slot))
+            .transpose()?;
+        let profile = said.as_ref().and_then(key_colours::KeyColours::profile);
+        let mut copies = all.iter();
+        let old = copies.find(|k| k.device == id && k.had.profile() == profile);
+        let old = old.map(|k| k.had.clone());
         let wish = match (paint, &old) {
             (Paint::Keys(keys), old) => Wish::Paint(keys, old.clone()),
             (Paint::Show, _) => Wish::Show,
             (Paint::Originals(keys), Some(old)) => Wish::Back(keys, old.clone()),
             (Paint::OldEffect, Some(old)) => Wish::EffectBack(old.clone()),
-            (Paint::Originals(_) | Paint::OldEffect, None) => return Err(refused(NO_ORIGINAL)),
+            (Paint::Brightness(level), _) => Wish::Brightness(level),
+            (Paint::Zone(keys, zone), _) => Wish::Zone(keys, zone),
+            (Paint::Look(zone, look), _) => Wish::ZoneLook(zone, look),
+            (Paint::ShowZones, _) => Wish::ShowZones,
+            (Paint::ZonesBack, Some(old)) => Wish::ZonesBack(old.clone()),
+            (Paint::Originals(_) | Paint::OldEffect | Paint::ZonesBack, None) => {
+                return Err(refused(NO_ORIGINAL));
+            }
         };
-        let effect = matches!(wish, Wish::Show | Wish::EffectBack(_));
-        let kept = if let Some(old) = old {
-            old
-        } else {
-            let said = desk.ask_key_colours(known, slot)?;
-            let had = said.copy().clone();
-            all.push(Kept {
-                device: id,
-                made: desk.clock.now(),
-                had: had.clone(),
-            });
-            save(&dir, &all).map_err(|_| refused(NOT_KEPT))?;
-            had
-        };
+        let zones = matches!(wish, Wish::Zone(..) | Wish::ZoneLook(..));
+        let effect = matches!(wish, Wish::Show | Wish::ShowZones | Wish::EffectBack(_));
+        let mut copies = Copies { dir: &dir, all, id };
+        let kept = copies.before_a_change(&desk, known, slot, said, old, zones)?;
         let model = known.interface.model;
-        let talk = key_colours::change(model, known.interface.ids, wish);
+        let talk = key_colours::change(model, known.interface.ids, wish, profile);
         let talk = talk.ok_or(refused(NOT_SENT))?;
         let end = desk.talk_key_colours(known, slot, talk)?;
         let at = desk.clock.now();
@@ -286,6 +394,57 @@ impl Worker {
             tracing::warn!(%error, "the settings were not read after the effect was changed");
         }
         Ok(painted)
+    }
+}
+
+/// The copies on the disk, and whose change is asked.
+struct Copies<'a> {
+    dir: &'a Path,
+    all: Vec<Kept>,
+    id: DeviceId,
+}
+
+impl Copies<'_> {
+    /// The copy to go back to, on the disk before anything is sent: `old`, completed where `zones` are to be changed and it has
+    /// none, or one of what `said` or the keyboard says now.
+    fn before_a_change(
+        &mut self,
+        desk: &Desk<'_>,
+        known: &mut Known,
+        slot: u8,
+        said: Option<key_colours::KeyColours>,
+        old: Option<LightCopy>,
+        zones: bool,
+    ) -> Result<LightCopy, ApiError> {
+        let not_kept = |_| refused(NOT_KEPT);
+        if let Some(mut old) = old {
+            // A copy of an older version has no zones. It is completed before one is changed.
+            if zones && old.has_no_zones() {
+                let said = desk.ask_key_colours(known, slot)?;
+                let (id, profile) = (self.id, said.profile());
+                let mut copies = self.all.iter_mut();
+                let kept = copies.find(|k| k.device == id && k.had.profile() == profile);
+                if let Some(kept) = kept
+                    && kept.had.take_zones_of(said.copy())
+                {
+                    old.clone_from(&kept.had);
+                    save(self.dir, &self.all).map_err(not_kept)?;
+                }
+            }
+            return Ok(old);
+        }
+        let said = match said {
+            Some(said) => said,
+            None => desk.ask_key_colours(known, slot)?,
+        };
+        let had = said.copy().clone();
+        self.all.push(Kept {
+            device: self.id,
+            made: desk.clock.now(),
+            had: had.clone(),
+        });
+        save(self.dir, &self.all).map_err(not_kept)?;
+        Ok(had)
     }
 }
 

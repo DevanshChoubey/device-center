@@ -210,6 +210,21 @@ pub struct ChosenKey {
     pub kind: Kind,
 }
 
+/// Which of the keyboard's profiles is in use, and the others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfilePick {
+    /// "Profile 1" and so on, in the order the keyboard has them.
+    pub labels: Vec<String>,
+    /// The one in use.
+    pub in_use: usize,
+    /// What to know about them.
+    pub note: String,
+    /// Whether another one can be chosen now.
+    pub enabled: bool,
+    /// The line about the last change of it.
+    pub line: WriteLine,
+}
+
 /// The page of what each key or button does.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeysView {
@@ -217,6 +232,10 @@ pub struct KeysView {
     pub title: &'static str,
     /// The choice between older copies, when there is one to make.
     pub older: Option<OlderCopies>,
+    /// The saved copy is one that no key can be changed against: whether a new one can be made now.
+    pub renew: Option<bool>,
+    /// The profiles of the keyboard, when it goes through several of them.
+    pub profiles: Option<ProfilePick>,
     /// The layers, when there are several, and the one that is shown.
     pub layers: Option<(Vec<u16>, u16)>,
     /// The two layers are the two presses of a key.
@@ -565,6 +584,9 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     };
     Some(match requested {
         KeyRequest::PutAllBack => format!("Not every {} has its original back", part(s)),
+        KeyRequest::Profile(at) => {
+            format!("Profile {} is not in use", u16::from(*at).saturating_add(1))
+        }
         KeyRequest::Keep => "How the keys react was not stored whole".to_owned(),
         KeyRequest::Ready(set) => format!("Not every key has \u{201c}{}\u{201d}", ready_name(*set)),
         KeyRequest::Unready => "Not every key has back what it had before the set".to_owned(),
@@ -939,7 +961,15 @@ impl<'a> Told<'a> {
         let fixed = all.iter().all(|o| o.read_only.is_some());
         let (layers, offers) = layer(&all, opened);
         let drawing = drawing(self.s, &offers);
-        let (line, retry) = self.line();
+        let (mut line, mut retry) = self.line();
+        let mut profiles = self.profiles();
+        if self.is_about_a_profile() {
+            // The line belongs to the profiles, not to the chosen key.
+            if let Some(profiles) = &mut profiles {
+                profiles.line = std::mem::replace(&mut line, WriteLine::None);
+                retry = None;
+            }
+        }
         let footnote = if self.old {
             format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
         } else if self.keys.other_keys.is_some() {
@@ -979,6 +1009,8 @@ impl<'a> Told<'a> {
         KeysView {
             title,
             older: self.older(copy, now),
+            profiles,
+            renew: self.renew(),
             layers,
             presses: self.keys.deeper.is_some(),
             layer_note: self.layer_note(),
@@ -1082,7 +1114,8 @@ impl<'a> Told<'a> {
                     | KeyRequest::Deeper(..)
                     | KeyRequest::Ready(_)
                     | KeyRequest::Unready
-                    | KeyRequest::Keep,
+                    | KeyRequest::Keep
+                    | KeyRequest::Profile(_),
                 )
                 | None => false,
             },
@@ -1193,6 +1226,7 @@ impl<'a> Told<'a> {
     /// A change in words: "Caps Lock as Left Ctrl".
     fn say(&self, requested: KeyRequest) -> String {
         match requested {
+            KeyRequest::Profile(at) => format!("profile {}", u16::from(at).saturating_add(1)),
             KeyRequest::One(position, change) => {
                 let key = self.named(position);
                 match action_of(change) {
@@ -1259,6 +1293,50 @@ impl<'a> Told<'a> {
     }
 
     /// The line about the last change, and what "Try again" asks for.
+    fn renew(&self) -> Option<bool> {
+        let can = !self.old && self.waits.is_none();
+        self.keys.more.no_keys_in_copy.then_some(can)
+    }
+
+    fn profiles(&self) -> Option<ProfilePick> {
+        let profiles = self.keys.more.profiles.filter(|p| p.count > 1)?;
+        let tried = if profiles.not_tried {
+            " As far as we know, nobody has tried to change it on this model yet."
+        } else {
+            ""
+        };
+        Some(ProfilePick {
+            labels: (1..=profiles.count)
+                .map(|n| format!("Profile {n}"))
+                .collect(),
+            in_use: profiles.in_use.into(),
+            note: format!(
+                "Each profile has its own keys and depths. This page shows the one in use.{tried} A change counts only when the \
+                 keyboard confirms it."
+            ),
+            enabled: self.enabled,
+            line: WriteLine::None,
+        })
+    }
+
+    /// Whether the last or the waiting change is one of the profile.
+    fn is_about_a_profile(&self) -> bool {
+        let ended = match (self.ask, &self.keys.change) {
+            (Ask::Ended(requested, _), _)
+            | (
+                _,
+                Some(
+                    KeyWrite::NotConfirmed { requested, .. }
+                    | KeyWrite::OtherChanged { requested, .. },
+                ),
+            ) => Some(*requested),
+            (Ask::Nothing | Ask::Busy | Ask::Waiting(_), Some(KeyWrite::Pending { .. }) | None) => {
+                None
+            }
+        };
+        matches!(self.waits.or(ended), Some(KeyRequest::Profile(_)))
+    }
+
     fn line(&self) -> (WriteLine, Option<KeyRequest>) {
         let (line, again) = self.last_change();
         let Some(why) = self.s.read_by_another().map(sentence) else {
@@ -1310,8 +1388,8 @@ impl<'a> Told<'a> {
                 | Ask::Ended(_, Ok(WriteOutcome::Confirmed)),
                 Some(KeyWrite::Pending { .. }) | None,
             ) => {
-                let cut_off = self.s.cut_off().filter(|_| !self.old);
-                let line = cut_off.map(|text| WriteLine::Refused(text.to_owned()));
+                let wrong = self.s.may_be_wrong().filter(|_| !self.old);
+                let line = wrong.map(WriteLine::Refused);
                 return (line.unwrap_or(WriteLine::None), None);
             }
         };
@@ -1353,6 +1431,18 @@ impl<'a> Told<'a> {
             | KeyRequest::Job(..)
             | KeyRequest::Ready(_)
             | KeyRequest::Unready => String::new(),
+            KeyRequest::Profile(_) => {
+                self.keys
+                    .more
+                    .profiles
+                    .filter(|_| !self.old)
+                    .map_or_else(String::new, |p| {
+                        format!(
+                            " Profile {} is still in use.",
+                            u16::from(p.in_use).saturating_add(1)
+                        )
+                    })
+            }
             KeyRequest::Deeper(..) if self.old => " What it has now is not known.".to_owned(),
             KeyRequest::Deeper(..) => " It still has what is shown here.".to_owned(),
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
@@ -2069,7 +2159,8 @@ impl Told<'_> {
                     | KeyRequest::Job(..)
                     | KeyRequest::Ready(_)
                     | KeyRequest::Unready
-                    | KeyRequest::Keep,
+                    | KeyRequest::Keep
+                    | KeyRequest::Profile(_),
                 )
                 | None => false,
             },

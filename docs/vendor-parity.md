@@ -139,8 +139,9 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
 | Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
 | DKS, up to four keys at four points | medium | Wired 60HE+ on 2.13.0, 2.14.1 and 2.14.2 only. The app and `dcx` use `protocol/input/wooting/deep.rs` | device | The unit for a custom second point is unknown. Device Center has not been tested on hardware |
-| Mod-tap | medium | no: shown as "other" and left alone | device | not built |
-| What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
+| Mod-tap | medium | yes, a tap key next to the key's own; `protocol/input/wooting/change.rs` | device | nobody is known to have tried it; times are not offered, their unit is unknown |
+| Lights | high | the colour of each key and the brightness; `protocol/input/wooting` | device | nobody is known to have tried it; effects not, the sources differ |
+| What the keys do, profiles, game controller | high | no: what the keys do is only shown | device | on the never-sent list (`114`, `17`) |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
 
@@ -151,10 +152,12 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/mchose_he/change.rs` | device | never tried by us |
-| Snap Tap and other pairs, tap and hold, toggle, DKS | medium | no: shown as "other" and left alone | device | needs changes in three tables |
+| Snap Tap, tap and hold, toggle | medium | yes; `protocol/input/mchose_he/change.rs` | device | tried by others on two of the five models, never by us |
+| Rapid snap, DKS | medium | no: shown as "other" and left alone | device | the source does not say for certain what they do |
 | Dead zones at the top and at the bottom | low | yes, up to 0.5 mm; the top for one key at a time; `protocol/input/mchose_he/values.rs` | device | never tried by us |
 | Steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | they stop the keys of one model |
-| What the keys do, lights, profiles, polling rate, macros | high | no: what the keys do is only shown | device | not built |
+| What the keys do, profile in use | high | yes; `protocol/input/mchose_he/change.rs` | device | tried by others on two models and one model, never by us |
+| Lights, polling rate, macros | high | no; `protocol/input/mchose_he/mod.rs` | device | lights and polling rate are in the block `06`, which also holds a debug mode |
 | Calibration, live depth, reset, firmware | low | no; `protocol/input/mchose_he/mod.rs` | device | on the never-sent list |
 
 ### Keychron Launcher (magnetic keys)
@@ -307,7 +310,8 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 |---|---|---|---|---|
 | Changing keys on every layer [VI1] | high | yes, versions 9 to 13; `protocol/input/via/keymap.rs` | device | never tried by us; on Linux the person must write an access rule first |
 | Layer keys, and tap and hold | high | yes, from version 11 and on Vial, always with a way back; `dc-core/src/layers.rs`, `protocol/input/via/keycode.rs` | device | never tried by us |
-| Other QMK keys as a new action (one-shot, to a layer for good, macros) | medium | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
+| Keys for the next key only (one-shot layer and modifiers) | medium | yes, from version 11 and on Vial; `protocol/input/via/keycode.rs` | device | never tried by us |
+| Other QMK keys as a new action (to a layer for good, macros) | medium | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
 | Macros [VI1] | medium | no; `protocol/input/via/never.rs` | device | reading them can show passwords |
 | Lights: backlight and underglow [VI1] | medium | partly: from version 11, not the underglow; `protocol/input/via/light.rs` | device | "not verified" on our never-sent list although two sources agree: the owner decides |
 | Layout options [VI1] | low | read only; `protocol/input/via/never.rs` | device | no second source |

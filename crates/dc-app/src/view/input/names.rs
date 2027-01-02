@@ -314,6 +314,8 @@ fn layer_name(key: LayerKey) -> String {
         LayerKey::Below => BELOW.to_owned(),
         LayerKey::Held(layer) => format!("Layer {} while held", one(layer)),
         LayerKey::OnOff(layer) => format!("Layer {} on and off", one(layer)),
+        LayerKey::ForNext(layer) => format!("Layer {} for the next key", one(layer)),
+        LayerKey::HeldForNext(held) => format!("{} for the next key", typed(held, 0)),
         LayerKey::TapOrHold { tap, held } => {
             format!("{}, {} when held", typed(0, tap), typed(held, 0))
         }
@@ -334,6 +336,8 @@ fn layer_cap(key: LayerKey) -> String {
         LayerKey::Below => "\u{25bd}".to_owned(),
         LayerKey::Held(layer) => format!("L{}", one(layer)),
         LayerKey::OnOff(layer) => format!("L{} on", one(layer)),
+        LayerKey::ForNext(layer) => format!("L{} next", one(layer)),
+        LayerKey::HeldForNext(held) => format!("{} next", typed(held, 0)),
         LayerKey::TapOrHold { tap, held } => format!("{} {}", typed(0, tap), typed(held, 0)),
         LayerKey::TapOrLayer { tap, layer } => format!("{} L{}", typed(0, tap), one(layer)),
     }

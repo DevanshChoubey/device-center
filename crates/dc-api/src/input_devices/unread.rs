@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use dc_core::{DeviceId, Timestamp};
-pub use dc_protocol::input::unread::{Unread, UnreadOffer};
+pub use dc_protocol::input::unread::{LIGHT_COLOURS, Unread, UnreadOffer};
 use dc_protocol::input::{atk::keep, find, unread};
 
 use super::keys::refused;
@@ -58,6 +58,18 @@ pub fn unread_offers(snapshot: &InputSnapshot) -> &'static [UnreadOffer] {
     find(vendor, product).map_or(&[], unread::offers)
 }
 
+const LIGHT_NOT_KEPT: &str =
+    "The colour of one light of the strip. Without power the mouse shows its own colours again";
+
+/// The name of a colour that can be sent, with a capital.
+fn colour_name(value: u16) -> String {
+    let named = LIGHT_COLOURS.get(usize::from(value));
+    let mut letters = named.map_or("?", |(name, _)| name).chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
 /// The title of something that can be sent, and the line under it.
 #[must_use]
 pub fn unread_title(what: Unread) -> (&'static str, &'static str) {
@@ -75,6 +87,9 @@ pub fn unread_title(what: Unread) -> (&'static str, &'static str) {
             "Dims its lights",
             "Seconds without use until they get dark. The same command sets full brightness and turns the smart mode of the lights off",
         ),
+        Unread::TopLight => ("Upper light", LIGHT_NOT_KEPT),
+        Unread::MiddleLight => ("Middle light", LIGHT_NOT_KEPT),
+        Unread::BottomLight => ("Lower light", LIGHT_NOT_KEPT),
     }
 }
 
@@ -86,6 +101,7 @@ pub fn unread_value(what: Unread, value: u16) -> String {
         (Unread::SleepAfter | Unread::DimAfter | Unread::PollingRate | Unread::Dpi, _) => {
             value.to_string()
         }
+        (Unread::TopLight | Unread::MiddleLight | Unread::BottomLight, _) => colour_name(value),
     }
 }
 
@@ -100,6 +116,9 @@ pub fn unread_line(what: Unread, value: u16) -> String {
         (Unread::SleepAfter, _) => format!("sleep after {value} minutes"),
         (Unread::DimAfter, 0) => "never dim".to_owned(),
         (Unread::DimAfter, _) => format!("dim after {value} seconds"),
+        (Unread::TopLight, _) => format!("upper light {}", colour_name(value).to_lowercase()),
+        (Unread::MiddleLight, _) => format!("middle light {}", colour_name(value).to_lowercase()),
+        (Unread::BottomLight, _) => format!("lower light {}", colour_name(value).to_lowercase()),
     }
 }
 

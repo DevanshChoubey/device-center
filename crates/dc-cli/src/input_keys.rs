@@ -27,6 +27,12 @@ pub(crate) enum KeysCommand {
     /// Store how the keys react now in the keyboard, in the profile in use. For a keyboard that forgets it when it is unplugged; nothing else is
     /// stored. `restore` puts back what the profile had.
     Keep,
+    /// Put another of the keyboard's own profiles in use, on a keyboard where that is offered. No key is changed by it.
+    Profile {
+        /// Its number, as `dcx input keys <device>` counts them.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=4))]
+        number: u8,
+    },
     /// Say which copy the device goes back to, when `dcx input keys <device>` shows an older one: the device was at
     /// another USB port or connected in another way, or it is another one of the same model. Changes nothing on it.
     UseCopy {
@@ -110,9 +116,10 @@ pub(crate) enum JobCommand {
         /// The key it types then, as for `dcx input key`.
         #[arg(value_parser = tap_of)]
         tap: KeyStroke,
-        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10.
-        #[arg(long, value_name = "MS", default_value_t = 200)]
-        within: u16,
+        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10; 200 when left out. Not on a Wooting, which has
+        /// its own time.
+        #[arg(long, value_name = "MS")]
+        within: Option<u16>,
     },
     /// One press turns the key on, the next one off.
     Stays {
@@ -181,6 +188,22 @@ fn tap_of(text: &str) -> Result<KeyStroke, String> {
     }
 }
 
+/// How long a tap is at most, as it is asked of a keyboard: 0 on one with its own time.
+fn tap_time(own: bool, within: Option<u16>) -> Result<u16, Failure> {
+    let text = match (own, within) {
+        (true, None) => return Ok(0),
+        (true, Some(_)) => "This keyboard has its own time for a tap. Leave out --within.",
+        (false, within) => {
+            let within = within.unwrap_or(200);
+            if KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10) {
+                return Ok(within);
+            }
+            "A tap is 10 to 1000 ms long, in steps of 10."
+        }
+    };
+    Err(Failure::new(USAGE, text))
+}
+
 /// `dcx input job`.
 pub(crate) fn job(
     devices: &InputDevices,
@@ -200,16 +223,10 @@ pub(crate) fn job(
             with: key_of(&has, other)?,
             counts: (*counts).into(),
         }),
-        JobCommand::TapHold { tap, within } => {
-            if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
-                let text = "A tap is 10 to 1000 ms long, in steps of 10.";
-                return Err(Failure::new(USAGE, text));
-            }
-            JobChange::Use(KeyJob::TapHold {
-                tap: *tap,
-                within: *within,
-            })
-        }
+        JobCommand::TapHold { tap, within } => JobChange::Use(KeyJob::TapHold {
+            tap: *tap,
+            within: tap_time(has.jobs.own_tap_time, *within)?,
+        }),
         JobCommand::Stays { repeat } => JobChange::Use(KeyJob::Stays { repeats: *repeat }),
         JobCommand::ByDepth { at, typed } => {
             let mut keys = [None; 4];
@@ -315,6 +332,23 @@ pub(crate) fn keys(
             let outcome = devices.keep_keys(device.peripheral.id).wait();
             tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
         }
+        Some(KeysCommand::Profile { number }) => {
+            let device = find(devices, device)?;
+            let has = read(devices, &device)?;
+            if has.more.profiles.is_some_and(|p| p.not_tried) {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "As far as we know, nobody has tried to change the profile of this model yet."
+                )?;
+            }
+            let outcome = devices.use_key_profile(device.peripheral.id, number.saturating_sub(1));
+            tell(
+                devices,
+                device,
+                outcome.wait().map_err(|e| failed(&e))?,
+                json,
+            )
+        }
         Some(KeysCommand::Restore { copy }) => {
             if let Some(copy) = copy {
                 choose_copy(devices, device, copy)?;
@@ -338,11 +372,15 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
         say(&input_devices::json_device(&device))?;
     } else {
         say(&line(&device))?;
+        if let Some(profiles) = device.keys.as_ref().and_then(|k| k.more.profiles) {
+            let (number, count) = (u16::from(profiles.in_use).saturating_add(1), profiles.count);
+            say(&format!("Profile {number} of {count} is in use."))?;
+        }
         for text in device.keys.iter().flat_map(key_lines) {
             say(&text)?;
         }
         let not_tried = [
-            device.cut_off().map(str::to_owned),
+            device.may_be_wrong(),
             device.keys_not_tried(),
             device.layer_not_tried(),
             device.layer_unsure().map(str::to_owned),

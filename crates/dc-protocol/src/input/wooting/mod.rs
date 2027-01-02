@@ -19,6 +19,7 @@ use super::{
 };
 
 mod change;
+pub(in crate::input) mod colours;
 mod deep;
 mod dialog;
 mod list;
@@ -110,6 +111,16 @@ enum Ask {
     Depths(u8),
     Rapids(u8),
     Jobs(u8),
+    /// The core of the light, and the two pages of colours, of this profile.
+    Core(u8),
+    ColoursA(u8),
+    ColoursB(u8),
+    /// Stores the lights of this profile.
+    SaveLight(u8),
+    /// The same written, only for now: [`Self::SaveLight`] stores it.
+    SetCore(Vec<u8>),
+    SetColoursA(Vec<u8>),
+    SetColoursB(Vec<u8>),
     /// The keyboard takes the profile from its memory again.
     Reload(u8),
     /// Stores the jobs that it has now in this profile.
@@ -131,6 +142,13 @@ impl Ask {
             Self::Depths(slot) => (0x31, *slot),
             Self::Rapids(slot) => (0x3D, *slot),
             Self::Jobs(slot) => (0x34, *slot),
+            Self::Core(slot) => (0x32, *slot),
+            Self::ColoursA(slot) => (0x23, *slot),
+            Self::ColoursB(slot) => (0x24, *slot),
+            Self::SaveLight(slot) => (0x08, *slot),
+            Self::SetCore(_) => (0x16, 0),
+            Self::SetColoursA(_) => (0x0E, 0),
+            Self::SetColoursB(_) => (0x0F, 0),
             Self::Reload(slot) => (0x26, *slot),
             Self::KeepJobs(slot) => (0x35, *slot),
             Self::SetDepths(slot, _) => (0x15, stored(*slot)),
@@ -142,9 +160,12 @@ impl Ask {
     /// The message of a change.
     fn message(&self) -> Option<&[u8]> {
         match self {
-            Self::SetDepths(_, message) | Self::SetRapids(_, message) | Self::SetJobs(message) => {
-                Some(message)
-            }
+            Self::SetDepths(_, message)
+            | Self::SetRapids(_, message)
+            | Self::SetJobs(message)
+            | Self::SetCore(message)
+            | Self::SetColoursA(message)
+            | Self::SetColoursB(message) => Some(message),
             Self::Version
             | Self::Active
             | Self::Base(_)
@@ -152,6 +173,10 @@ impl Ask {
             | Self::Depths(_)
             | Self::Rapids(_)
             | Self::Jobs(_)
+            | Self::Core(_)
+            | Self::ColoursA(_)
+            | Self::ColoursB(_)
+            | Self::SaveLight(_)
             | Self::Reload(_)
             | Self::KeepJobs(_) => None,
         }
@@ -174,7 +199,11 @@ impl Ask {
 
     /// Whether it changes something. Such a one is sent once and never again.
     fn changes(&self) -> bool {
-        self.message().is_some() || matches!(self, Self::Reload(_) | Self::KeepJobs(_))
+        self.message().is_some()
+            || matches!(
+                self,
+                Self::Reload(_) | Self::KeepJobs(_) | Self::SaveLight(_)
+            )
     }
 
     /// What has this report, when it is one that may be sent.
@@ -194,6 +223,10 @@ impl Ask {
                 0x34 => slot.map(Self::Jobs),
                 0x35 => slot.map(Self::KeepJobs),
                 0x3D => slot.map(Self::Rapids),
+                0x08 => slot.map(Self::SaveLight),
+                0x23 => slot.map(Self::ColoursA),
+                0x24 => slot.map(Self::ColoursB),
+                0x32 => slot.map(Self::Core),
                 _ => None,
             }
             .filter(|ask| ask.report().as_deref() == Some(report));
@@ -220,6 +253,18 @@ impl Ask {
                 values.rapids.clone_from(&message);
                 values.groups()?;
                 Self::SetRapids(slot?, message)
+            }
+            0x16 if *argument == 0 => {
+                colours::brightness(&message)?;
+                Self::SetCore(message)
+            }
+            0x0E | 0x0F if *argument == 0 => {
+                colours::page(&message)?;
+                if *command == 0x0E {
+                    Self::SetColoursA(message)
+                } else {
+                    Self::SetColoursB(message)
+                }
             }
             0x18 if *argument == 0 => {
                 values.jobs.clone_from(&message);
@@ -311,8 +356,53 @@ const fn both(
 const LIST: &str = eng1n88r!("protocol.md#L49-L65");
 const COMMANDS: &str = openmouse!("src/wooting/index.ts#L305-L400");
 
+const LIGHT_FIRST: &str = eng1n88r!("protocol.md#L93-L115");
+const LIGHT_SECOND: &str = openmouse!("docs/wooting-support.md#L290-L346");
+
 /// What is sent.
 pub static SENT: &[Sent] = &[
+    both(
+        0x0032,
+        "the core of the light",
+        Purpose::Ask,
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x0023,
+        "the colours of the upper rows",
+        Purpose::Ask,
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x0024,
+        "the colours of the lower rows",
+        Purpose::Ask,
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x0116,
+        "set the core of the light",
+        Purpose::Change { read_back: 0x0032 },
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x010E,
+        "set the colours of the upper rows",
+        Purpose::Change { read_back: 0x0023 },
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x010F,
+        "set the colours of the lower rows",
+        Purpose::Change { read_back: 0x0024 },
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
+    both(
+        0x0008,
+        "store the lights of the profile",
+        Purpose::Change { read_back: 0x0032 },
+        [LIGHT_FIRST, LIGHT_SECOND],
+    ),
     both(0x0001, "firmware version", Purpose::Ask, [LIST, COMMANDS]),
     both(
         0x000B,

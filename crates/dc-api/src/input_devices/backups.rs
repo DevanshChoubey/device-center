@@ -134,7 +134,7 @@ impl Backups {
             .collect()
     }
 
-    /// The first copy of this profile, for a keyboard whose keys do the same in all profiles and that has a copy of another one: what they
+    /// The first copy of this profile, for a keyboard that keeps a copy for each of two layers of it and has that of the other one, or whose keys do the same in all profiles and that has a copy of another one: what they
     /// did before the first change is only in that. `None` when there is no such copy, or this one cannot be kept.
     pub(super) fn first_of_another_profile(
         &self,
@@ -143,6 +143,20 @@ impl Backups {
     ) -> Option<Kept> {
         let mut backup = keys::back_up(reading)?;
         let profile = backup.profile();
+        // Where each layer of a profile has its own copy, that of the other one is older for what the two share.
+        if let Ok(Some(other)) = self.load(id, profile ^ 4)
+            && backup.take_profile_of(&other.backup)
+        {
+            let new = Kept {
+                backup,
+                made: other.made,
+                wooting_jobs: None,
+            };
+            let kept = self.keep_first(id, new);
+            return kept
+                .inspect_err(|failure| tracing::warn!(?failure, "a copy of the keys was not made"))
+                .ok();
+        }
         let files = fs::read_dir(&self.0).into_iter().flatten().flatten();
         let names = files.filter_map(|f| f.file_name().into_string().ok());
         let mut profiles: Vec<u8> = names
@@ -187,6 +201,24 @@ impl Backups {
             }
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Gives the copy of this profile another name, under which nothing reads it: a new one can then be made, and nothing is lost.
+    pub(super) fn set_aside(&self, id: DeviceId, profile: u8) -> Result<(), Failure> {
+        let path = self.path(id, profile);
+        for number in 1..=u8::MAX {
+            let aside = path.with_extension(format!("json.before-{number}"));
+            // A link never takes the place of a file that is there.
+            match fs::hard_link(&path, &aside) {
+                Ok(()) => {
+                    fs::remove_file(&path)?;
+                    return Ok(());
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(Failure::Io(ErrorKind::AlreadyExists))
     }
 
     /// Writes a copy that was loaded from here again, with the times of the changes since.

@@ -526,6 +526,7 @@ impl Profile {
             last_wins: can,
             one_of: can.then_some(PairWays::Known),
             tap_hold: false,
+            own_tap_time: false,
             stays: can,
             lets_go: false,
             repeats: false,

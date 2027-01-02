@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthChange, KeyPosition};
+use dc_core::input_keys::{DepthChange, JobChange, KeyChange, KeyPosition, KeyProfiles};
 
 use crate::headsets::descriptor::{Descriptor, OutputReport};
 
@@ -21,14 +21,18 @@ use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, P
 
 mod change;
 mod frame;
+mod jobs;
 mod values;
 
 use change::back;
-pub(in crate::input) use change::{Change, add_to};
+pub(in crate::input) use change::{Change, add_to, changed_jobs};
 use frame::{Ask, Heard, PROFILES, Part, heard};
 use values::{Values, reading};
-pub(in crate::input) use values::{decode, ends, is_whole};
+pub(in crate::input) use values::{decode, ends, has_layer, is_whole, joined};
 
+/// Why a profile is not put in use.
+const TELLS_THERE: &str =
+    "in that profile the keyboard is set to tell which key moves; turn that off in M HUB first";
 /// How long the keyboard gets to store a change before it is asked anything.
 const STORES: Duration = Duration::from_millis(200);
 /// How many reports are read for one question, and how often it is sent.
@@ -78,14 +82,20 @@ pub fn is_its_interface(d: &Descriptor) -> bool {
     alone && one(&d.inputs) && one(&d.outputs) && d.features.is_empty() && !d.has_typed()
 }
 
-/// Whether somebody was seen to change depths on this model, and rapid trigger: "Hardware checks" in the source.
-fn tried(product: u16) -> [bool; 2] {
-    match product {
-        0x2116 => [true, true],
-        // The depth of one key.
-        0x2132 => [true, false],
-        _ => [false, false],
+/// Whether somebody was seen to change depths on this model with this firmware, rapid trigger, and a key that types another: "Hardware
+/// checks" in the source, which has the Ace 68 II on firmware 121 and the Ace 68 Air III on 116.
+fn tried(product: u16, firmware: u16) -> [bool; 3] {
+    match (product, firmware) {
+        (0x2116, 0x0121) => [true, true, true],
+        // The depth of one key, and one entry of the keymap.
+        (0x2132, 0x0116) => [true, false, true],
+        _ => [false, false, false],
     }
+}
+
+/// Whether somebody was seen to change the profile in use on this model: "Hardware checks" in the source.
+fn switch_tried(product: u16, firmware: u16) -> bool {
+    (product, firmware) == (0x2132, 0x0116)
 }
 
 /// The number of `bytes` in our lists, when it is exactly a report we build.
@@ -122,7 +132,8 @@ const fn read_there(command: u16, name: &'static str, purpose: Purpose) -> Sent 
     }
 }
 
-/// What is sent.
+/// What is sent. What keys do, their second jobs and the profile in use (`08`, `09`, `0E`, `A4` to `A7`; some of them were on the never-sent
+/// list as "not needed"): asked for by the owner, 2027-01-01.
 pub static SENT: &[Sent] = &[
     read_there(0x03, "firmware", Purpose::Ask),
     read_there(0x04, "which profile is in use", Purpose::Ask),
@@ -131,9 +142,35 @@ pub static SENT: &[Sent] = &[
     read_there(0x08, "what the keys do", Purpose::Ask),
     read_there(0xA0, "how the keys react", Purpose::Ask),
     read_there(
+        0xA4,
+        "the slots of tap and hold, and of pairs",
+        Purpose::Ask,
+    ),
+    read_there(0xA6, "the slots of keys that stay on", Purpose::Ask),
+    read_there(
+        0x0E,
+        "which profile is in use, changed",
+        Purpose::Change { read_back: 0x04 },
+    ),
+    read_there(
         0xA1,
         "set how the keys react",
         Purpose::Change { read_back: 0xA0 },
+    ),
+    read_there(
+        0x09,
+        "set what the keys do",
+        Purpose::Change { read_back: 0x08 },
+    ),
+    read_there(
+        0xA5,
+        "set the slots of tap and hold, and of pairs",
+        Purpose::Change { read_back: 0xA4 },
+    ),
+    read_there(
+        0xA7,
+        "set the slots of keys that stay on",
+        Purpose::Change { read_back: 0xA6 },
     ),
 ];
 
@@ -151,10 +188,8 @@ const TELLS: &str = "the block has the debug mode, in which the keyboard tells w
 #[rustfmt::skip]
 pub static NEVER_SENT: &[NeverSent] = &[
     never(0x06, "settings of a profile, with the debug mode", TELLS),
-    never(0x09, "what the keys do", NOT_NEEDED),
     never(0x0B, "colours of the keys", NOT_NEEDED),
     never(0x0D, "macros", NOT_NEEDED),
-    never(0x0E, "profiles", NOT_NEEDED),
     never(0x5F, "firmware", FIRMWARE),
     never(0x80, "firmware", FIRMWARE),
     never(0x81, "firmware", FIRMWARE),
@@ -162,8 +197,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x83, "firmware", FIRMWARE),
     never(0x84, "firmware", FIRMWARE),
     never(0xA3, "several actions of a key", NOT_NEEDED),
-    never(0xA5, "tap and hold, and pairs", NOT_NEEDED),
-    never(0xA7, "keys that stay on", NOT_NEEDED),
     never(0xA8, "start of the calibration", CALIBRATES),
     never(0xA9, "end of the calibration", CALIBRATES),
     never(0xB1, "calibration once more", CALIBRATES),
@@ -208,6 +241,8 @@ enum Job {
     Read,
     Change(Change),
     Restore,
+    /// Puts the profile at this place of the list in use.
+    Use(u8),
 }
 
 /// Where it stands.
@@ -240,6 +275,10 @@ pub(in crate::input) struct Keys {
     asked: Option<Values>,
     writes: Vec<Ask>,
     wrote: bool,
+    /// The list of the profiles, as the keyboard last said it.
+    profiles: Vec<u8>,
+    /// The settings of the profile that is to be put in use are being read.
+    checking: bool,
     outcome: Option<KeyOutcome>,
 }
 
@@ -259,6 +298,8 @@ impl Keys {
             asked: None,
             writes: Vec::new(),
             wrote: false,
+            profiles: Vec::new(),
+            checking: false,
             outcome: None,
         }
     }
@@ -274,6 +315,31 @@ impl Keys {
         change: DepthChange,
     ) -> Result<Self, NotChanged> {
         let change = Change::depths(positions, change)?;
+        Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
+    /// Puts the profile at place `at` of the keyboard's list in use, and reads its keys.
+    pub(in crate::input) fn use_profile(model: &'static Model, at: u8) -> Self {
+        Self::new(model, Job::Use(at), None)
+    }
+
+    pub(in crate::input) fn change_key(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: KeyChange,
+    ) -> Result<Self, NotChanged> {
+        let change = Change::key(position, change)?;
+        Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
+    pub(in crate::input) fn change_job(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: JobChange,
+    ) -> Result<Self, NotChanged> {
+        let change = Change::job(position, change)?;
         Ok(Self::new(model, Job::Change(change), Some(backup)))
     }
 
@@ -333,7 +399,16 @@ impl Keys {
                 self.go_to(if next < self.writes.len() {
                     Step::Write(next)
                 } else {
-                    Step::Read(Part::Table(self.values.profile), 0)
+                    let maps = |a: &Ask| matches!(a, Ask::Write(Part::Map(_), ..));
+                    let profiles = |a: &Ask| matches!(a, Ask::Write(Part::Profiles, ..));
+                    let part = if self.writes.iter().any(profiles) {
+                        Part::Profiles
+                    } else if self.writes.iter().any(maps) {
+                        Part::Map(self.layer)
+                    } else {
+                        Part::Table(self.values.profile)
+                    };
+                    Step::Read(part, 0)
                 });
             }
             Step::Listen | Step::Over => {}
@@ -352,14 +427,38 @@ impl Keys {
             Part::Profiles => match in_use(&all) {
                 Some(profile) => {
                     self.values.profile = profile;
+                    self.profiles.clone_from(&all);
                     Part::Config(profile)
                 }
                 None => return self.fail(ReadError::ModelNotRecognised),
             },
+            Part::Config(profile) if self.checking => {
+                self.checking = false;
+                return match config(profile, &all) {
+                    // Only a profile in which it is seen not to tell is put in use.
+                    Config::Layer(_) => {
+                        if let Err(why) = self.switch() {
+                            self.end(KeyOutcome::Refused(why));
+                        }
+                    }
+                    Config::Tells => {
+                        self.end(KeyOutcome::Refused(NotChanged::ReadOnly(TELLS_THERE)));
+                    }
+                    Config::Unknown => self.fail(ReadError::ModelNotRecognised),
+                };
+            }
             Part::Config(profile) => match config(profile, &all) {
                 Config::Layer(layer) => {
                     self.layer = layer;
-                    Part::Factory
+                    self.values.layer = Some(layer);
+                    match self.to_switch_to() {
+                        Ok(Some(target)) => {
+                            self.checking = true;
+                            Part::Config(target)
+                        }
+                        Ok(None) => Part::Factory,
+                        Err(why) => return self.end(KeyOutcome::Refused(why)),
+                    }
                 }
                 // It tells how deep keys are, although nothing came yet.
                 Config::Tells => return self.fail(ReadError::ControlChannelBusy),
@@ -369,21 +468,86 @@ impl Keys {
                 self.values.factory = all;
                 Part::Map(self.layer)
             }
+            Part::Map(layer) if layer != self.layer => {
+                self.values.other = all;
+                return self.all_is_read();
+            }
             Part::Map(_) => {
                 self.values.map = all;
                 Part::Table(self.values.profile)
             }
             Part::Table(_) => {
                 self.values.table = all;
-                return self.all_is_read();
+                Part::ModTap(self.values.profile)
+            }
+            Part::ModTap(_) => {
+                self.values.modtap = all;
+                Part::Toggle(self.values.profile)
+            }
+            Part::Toggle(_) => {
+                self.values.toggle = all;
+                // The rule of a pair is shared with the other layer of the profile: whatever is written looks at that first.
+                if matches!(self.job, Job::Change(_) | Job::Restore) && self.values.other.is_empty()
+                {
+                    Part::Map(self.layer ^ 2)
+                } else {
+                    return self.all_is_read();
+                }
             }
         };
         self.go_to(Step::Read(next, 0));
     }
 
+    /// The profile that is still to be put in use, if any.
+    fn to_switch_to(&self) -> Result<Option<u8>, NotChanged> {
+        let Job::Use(at) = self.job else {
+            return Ok(None);
+        };
+        if self.wrote || self.profiles.first() == Some(&at) {
+            return Ok(None);
+        }
+        let there = self.profiles.get(1).is_some_and(|count| at < *count);
+        let order = self.profiles.get(2..).unwrap_or_default();
+        let profile = order.get(usize::from(at)).filter(|_| there);
+        profile.copied().ok_or(NotChanged::NotPossible).map(Some)
+    }
+
+    /// Writes the list with another place in use.
+    fn switch(&mut self) -> Result<(), NotChanged> {
+        let Job::Use(at) = self.job else {
+            return Err(NotChanged::NotPossible);
+        };
+        // The other bytes go back as they were read.
+        let mut list = self.profiles.clone();
+        if let Some(place) = list.first_mut() {
+            *place = at;
+        }
+        let write = Ask::Write(Part::Profiles, 0, list);
+        let report = write.report().ok_or(NotChanged::NotPossible)?;
+        Ask::of(&report).ok_or(NotChanged::NotPossible)?;
+        self.writes = vec![write];
+        self.go_to(Step::Listen);
+        self.reads = READS;
+        Ok(())
+    }
+
     fn reading(&self) -> KeyReading {
         let ids = (self.model.vendor, self.model.product);
-        reading(ids, self.firmware, tried(self.model.product), &self.values)
+        let mut reading = reading(
+            ids,
+            self.firmware,
+            tried(self.model.product, self.firmware),
+            &self.values,
+        );
+        reading.more.profiles = match self.profiles.as_slice() {
+            [at, count, ..] => Some(KeyProfiles {
+                in_use: *at,
+                count: *count,
+                not_tried: !switch_tried(self.model.product, self.firmware),
+            }),
+            _ => None,
+        };
+        reading
     }
 
     fn all_is_read(&mut self) {
@@ -392,6 +556,13 @@ impl Keys {
             return self.fail(ReadError::NotReported);
         }
         let reading = self.reading();
+        if let Job::Use(at) = self.job {
+            return self.end(match (self.profiles.first() == Some(&at), self.wrote) {
+                (true, true) => KeyOutcome::Confirmed(reading),
+                (true, false) => KeyOutcome::Read(reading),
+                (false, _) => KeyOutcome::Differs(reading, Vec::new()),
+            });
+        }
         if let Some(asked) = &self.asked {
             let wrong: Vec<KeyPosition> = asked
                 .differing(&self.values)
@@ -405,8 +576,8 @@ impl Keys {
             });
         }
         let asked = match (&self.job, &self.backup) {
-            (Job::Read, _) => return self.end(KeyOutcome::Read(reading)),
-            (_, Some(backup)) if backup.profile() != self.values.profile => {
+            (Job::Read | Job::Use(_), _) => return self.end(KeyOutcome::Read(reading)),
+            (_, Some(backup)) if backup.profile() != self.values.number() => {
                 Err(NotChanged::OtherProfile)
             }
             (Job::Change(change), Some(backup)) => change.plan(&self.values, backup, &reading),
@@ -423,9 +594,34 @@ impl Keys {
         }
     }
 
+    /// The pieces that make what is there `asked`. A slot is filled before a key names it, and emptied only after no key names it any more.
+    fn writes_for(&self, asked: &Values) -> Vec<Ask> {
+        let now = &self.values;
+        let profile = asked.profile;
+        // Every slot with what is to be in it, and with what is in it now where it is to be emptied.
+        let between = |old: &[u8], new: &[u8], size: usize| {
+            let mut all = new.to_vec();
+            for (slot, was) in all.chunks_mut(size).zip(old.chunks(size)) {
+                if slot.iter().all(|b| *b == 0) {
+                    slot.copy_from_slice(was);
+                }
+            }
+            all
+        };
+        let modtap = between(&now.modtap, &asked.modtap, 6);
+        let toggle = between(&now.toggle, &asked.toggle, 3);
+        let mut writes = Ask::writes(Part::ModTap(profile), &now.modtap, &modtap);
+        writes.extend(Ask::writes(Part::Toggle(profile), &now.toggle, &toggle));
+        writes.extend(Ask::writes(Part::Map(self.layer), &now.map, &asked.map));
+        writes.extend(Ask::writes(Part::ModTap(profile), &modtap, &asked.modtap));
+        writes.extend(Ask::writes(Part::Toggle(profile), &toggle, &asked.toggle));
+        writes.extend(Ask::writes(Part::Table(profile), &now.table, &asked.table));
+        writes
+    }
+
     /// Writes what is not as it should be: each piece at most once.
     fn start(&mut self, asked: Values, reading: KeyReading) {
-        let writes = Ask::writes(asked.profile, &self.values.table, &asked.table);
+        let writes = self.writes_for(&asked);
         if writes.is_empty() {
             return self.end(KeyOutcome::Read(reading));
         }

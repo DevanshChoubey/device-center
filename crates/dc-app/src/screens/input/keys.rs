@@ -4,7 +4,7 @@
 //! Which key and which kind of action are open is only the page's own, in egui's memory. The device is asked for
 //! nothing before an action is clicked.
 
-use dc_api::input_devices::{KeyChange, KeyPosition, KeyRequest};
+use dc_api::input_devices::{KeyChange, KeyCopyChoice, KeyPosition, KeyRequest};
 use egui::{
     Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo,
     WidgetType, pos2, vec2,
@@ -22,7 +22,7 @@ use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, CONTENT_MAX};
 use crate::theme::text::{BTN_SMALL, ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::input::{
-    ActionKind, Board, ChosenKey, Count, Drawing, KeyCell, KeysPage, KeysView, PRESSES,
+    ActionKind, Board, ChosenKey, Count, Drawing, KeyCell, KeysPage, KeysView, PRESSES, ProfilePick,
 };
 use crate::widgets::chips::{ChipSpec, outline};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -157,6 +157,8 @@ impl Page<'_> {
         let pal = self.pal;
         let chosen = view.chosen.as_ref().map(|c| c.position);
         let mut asked = self.older(ui, view.older.as_ref(), svgs);
+        asked = self.key_profiles(ui, view.profiles.as_ref()).or(asked);
+        asked = self.renew(ui, view.renew, svgs).or(asked);
         group_title(ui, view.title, pal);
         group(ui, pal, |ui| {
             if let Some((layers, shown)) = &view.layers {
@@ -192,6 +194,45 @@ impl Page<'_> {
         } else {
             footnote_of(ui, &view.footnote, pal);
         }
+        asked
+    }
+
+    /// In place of a copy that no key can be changed against.
+    fn renew(&self, ui: &mut Ui, can: Option<bool>, svgs: &mut Svgs) -> Option<Intent> {
+        let can = can?;
+        let mut asked = None;
+        group(ui, self.pal, |ui| {
+            let spec = plain(
+                "Make a new copy",
+                Some(
+                    "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes \
+                     what the keys do now as their original. The old file is kept.",
+                ),
+                None,
+            );
+            if row_act(ui, svgs, &spec, can, self.pal).clicked() && can {
+                asked = Some(Intent::ChooseKeyCopy(self.device, KeyCopyChoice::New));
+            }
+        });
+        asked
+    }
+
+    /// The profiles of the keyboard: the one in use, and a click on another one asks for it.
+    fn key_profiles(&self, ui: &mut Ui, pick: Option<&ProfilePick>) -> Option<Intent> {
+        let pick = pick?;
+        let mut asked = None;
+        group_title(ui, "Profile", self.pal);
+        group(ui, self.pal, |ui| {
+            note_line(ui, &pick.note, self.pal);
+            let labels: Vec<&str> = pick.labels.iter().map(String::as_str).collect();
+            let picked = self.strip(ui, &labels, Some(pick.in_use));
+            if let Some(at) = picked.filter(|at| pick.enabled && *at != pick.in_use)
+                && let Ok(at) = u8::try_from(at)
+            {
+                asked = Some(Intent::ChangeKeys(self.device, KeyRequest::Profile(at)));
+            }
+            write_line(ui, &pick.line, None::<&KeyRequest>, self.pal);
+        });
         asked
     }
 

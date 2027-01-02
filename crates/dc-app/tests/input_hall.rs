@@ -498,7 +498,7 @@ fn what_the_source_does_not_tell_is_not_said() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
-        for (name, s, sub, clicks) in [
+        for (name, s, sub, clicks) in vec![
             ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
             ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
             ("two", q2he(), InputSub::Jobs, &["A", "One of two"]),

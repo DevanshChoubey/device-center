@@ -8,6 +8,8 @@
 //! only named from version 11: the maker's own source (`Keychron/qmk_firmware` 57e682ca, `quantum/keycodes.h` L41-L60 and L106), and the four tables of the
 //! maker's web app, of which that for 11 has the same numbers as that for 12 (`OpenMouse-Project/keyboard-protocol` 518e27c7, `src/keychron/keycodes.ts` L6-L77).
 //!
+//! A layer or modifiers for the next key (`52 80` and `52 A0`): `Keychron/qmk_firmware` 57e682ca, `quantum/keycodes.h` L55-L58, L113 and L122.
+//!
 //! The keys for the screen, the browser, mail, the calculator and sleep: `Keychron/qmk_firmware` 57e682ca (the maker's own source),
 //! `quantum/keycodes.h` L269-L293. OpenMouse-Project/keyboard-protocol 518e27c7, `src/via/index.ts` L105-L128, has the same for every version. They are offered from
 //! version 11, the oldest that our sources name with them.
@@ -110,6 +112,13 @@ fn of_layers(key: LayerKey) -> Option<u16> {
         LayerKey::OnOff(layer) => 0x5260_u16
             .checked_add(layer.into())
             .filter(|_| layer < LAYERS),
+        LayerKey::ForNext(layer) => 0x5280_u16
+            .checked_add(layer.into())
+            .filter(|_| layer < LAYERS),
+        LayerKey::HeldForNext(held) => {
+            let bits = five_bits(held).filter(|bits| *bits != 0)?;
+            0x52A0_u16.checked_add(bits.into())
+        }
         LayerKey::TapOrHold { tap, held } => {
             let bits = five_bits(held).filter(|bits| *bits != 0)?;
             tapped(0x20 | bits, tap)
@@ -149,7 +158,17 @@ pub(super) fn decode(code: u16, version: u8) -> KeyAction {
         0x5260..=0x527F if version >= LAYERS_SINCE => {
             return does(LayerKey::OnOff(layer_of(code)));
         }
-        // To a layer for good, another first one, one for the next key, and one by the number of taps.
+        0x5280..=0x529F if version >= LAYERS_SINCE => {
+            return does(LayerKey::ForNext(layer_of(code)));
+        }
+        0x52A0..=0x52BF if version >= LAYERS_SINCE => {
+            let [_, low] = code.to_be_bytes();
+            let mods = sided(low & 0x1F).filter(|held| *held != 0);
+            return mods.map_or(KeyAction::Other(OtherAction::Layer), |held| {
+                does(LayerKey::HeldForNext(held))
+            });
+        }
+        // To a layer for good, another first one, and one by the number of taps.
         0x5200..=0x529F | 0x52C0..=0x52DF if version >= LAYERS_SINCE => {
             return KeyAction::Other(OtherAction::Layer);
         }
@@ -307,7 +326,7 @@ mod tests {
         for code in (1..=1)
             .chain(0x2000..=0x4FFF)
             .chain(0x5220..=0x523F)
-            .chain(0x5260..=0x527F)
+            .chain(0x5260..=0x52BF)
         {
             if let KeyAction::Function(function) = decode(code, 12) {
                 assert_eq!(
@@ -367,7 +386,11 @@ mod tests {
             // To a layer, the first one, for one key, by taps.
             (0x5201, other(OtherAction::Layer)),
             (0x5241, other(OtherAction::Layer)),
-            (0x5281, other(OtherAction::Layer)),
+            // Since 2027-01-01 a key of its own: `quantum/keycodes.h` L55-L58 of the maker's firmware.
+            (0x5281, does(LayerKey::ForNext(1))),
+            (0x52A2, does(LayerKey::HeldForNext(0x02))),
+            (0x52B1, does(LayerKey::HeldForNext(0x10))),
+            (0x52A0, other(OtherAction::Layer)),
             (0x52C1, other(OtherAction::Layer)),
             (0x7700, other(OtherAction::Macro)),
             (0x7C00, other(OtherAction::Unknown)),

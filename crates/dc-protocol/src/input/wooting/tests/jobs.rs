@@ -681,3 +681,80 @@ fn an_unknown_or_too_small_report_cannot_authorise_a_change() {
         );
     }
 }
+
+/// Where the captured mod-tap keys are: row 4, column 13.
+const MOD_KEY: u8 = 4 * 21 + 13;
+
+// observed: 60HE+, firmware 2.14.1 (`eng1n88r/wooting` 7d4c6ad0, `docs/captures/README.md` L103-L105, "Advanced keys (0x18) - the user's mod-tap keys"): an
+// entry of the list is `{2: {1: tap, 2: hold}, 8: key, 9: 0}`; one of five was the tap code 0x4F with the hold code 0x68 on matrix 141. The same two numbers of the
+// message are `AKC_ModTapItem` in Wootility 5.4.2 (`OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/wooting-support.md`).
+const MOD_TAP_LIST: [u8; 17] = [
+    0x0A, 0x0B, 0x12, 0x04, 0x08, 0x4F, 0x10, 0x68, 0x40, 0x8D, 0x01, 0x48, 0x00, 0x10, 0x00, 0x18,
+    0x01,
+];
+
+fn with_the_mod_key(jobs: &[u8]) -> Keyboard {
+    let mut keyboard = Keyboard::with(&[], jobs);
+    keyboard.codes[usize::from(MOD_KEY)] = 0x68;
+    keyboard
+}
+
+fn mod_tap(tap: KeyStroke) -> KeyJob {
+    KeyJob::TapHold { tap, within: 0 }
+}
+
+#[test]
+fn a_mod_tap_of_the_makers_app_is_shown_without_a_time() {
+    let mut keyboard = with_the_mod_key(&MOD_TAP_LIST);
+    let reading = keyboard.read();
+    // Code 0x4F is the arrow to the right.
+    let right = KeyStroke::new(0, 0x4F + 3).unwrap();
+    assert_eq!(depth(&reading, MOD_KEY).job, Some(mod_tap(right)));
+    assert!(reading.jobs.tap_hold && reading.jobs.own_tap_time);
+}
+
+#[test]
+fn a_mod_tap_is_the_captured_message_and_goes_away_again() {
+    let mut keyboard = with_the_mod_key(&[]);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let right = KeyStroke::new(0, 0x4F + 3).unwrap();
+    let reading = confirmed(keyboard.job(&mut backup, MOD_KEY, JobChange::Use(mod_tap(right))));
+    assert_eq!(keyboard.profile.jobs, MOD_TAP_LIST);
+    assert_eq!(depth(&reading, MOD_KEY).job, Some(mod_tap(right)));
+    assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 1);
+    confirmed(keyboard.job(&mut backup, MOD_KEY, JobChange::Off));
+    assert_eq!(keyboard.read().raw_depths, backup.depths());
+    // A time cannot be chosen: its unit is not known.
+    let timed = JobChange::Use(KeyJob::TapHold {
+        tap: right,
+        within: 200,
+    });
+    let model = keyboard.model();
+    assert_eq!(
+        change_job(model, &mut backup, MOD_KEY.into(), timed, later()).err(),
+        Some(NotChanged::NotPossible)
+    );
+}
+
+#[test]
+fn a_mod_tap_with_a_time_or_another_held_key_stays_as_it_is() {
+    // A third number in the message, a time.
+    let mut timed = MOD_TAP_LIST.to_vec();
+    timed.splice(8..8, [0x18, 0x05]);
+    (timed[1], timed[3]) = (0x0D, 0x06);
+    // Holds another key than its own.
+    let mut other = MOD_TAP_LIST.to_vec();
+    other[7] = 0x67;
+    for list in [timed, other] {
+        let mut keyboard = with_the_mod_key(&list);
+        let reading = keyboard.read();
+        assert_eq!(depth(&reading, MOD_KEY).job, Some(KeyJob::Other));
+        let mut backup = back_up(&reading).unwrap();
+        assert!(is_refused(&keyboard.job(
+            &mut backup,
+            MOD_KEY,
+            JobChange::Off
+        )));
+        assert_eq!(keyboard.profile.jobs, list);
+    }
+}

@@ -363,3 +363,24 @@ fn a_missing_lock_unwritable_copy_or_busy_device_prevents_writes() {
         drop(hold);
     }
 }
+
+#[test]
+fn a_mod_tap_is_given_kept_beside_the_other_jobs_and_taken_off_byte_for_byte() {
+    let r = rig();
+    r.keyboard.with(|k| k.jobs = PAIR.to_vec());
+    r.refresh_keys();
+    let job = KeyJob::TapHold {
+        tap: KeyStroke::new(0, 0x29).unwrap(),
+        within: 0, // Wootility's own time.
+    };
+    let done = Ok(WriteOutcome::Confirmed);
+    assert_eq!(r.job(JobChange::Use(job)), done);
+    assert!(r.keys().changed_jobs.iter().any(|(p, _)| *p == W));
+    let list = r.keyboard.with(|k| k.jobs.clone());
+    // The pair's own entry, which is the first 14 bytes of the list.
+    let pair = &PAIR[..14];
+    assert!(list.windows(14).any(|w| w == pair), "{list:02X?}");
+    assert!(list.len() > PAIR.len());
+    assert_eq!(r.job(JobChange::Off), done);
+    assert_eq!(r.keyboard.with(|k| k.jobs.clone()), PAIR);
+}
