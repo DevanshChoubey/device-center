@@ -137,6 +137,26 @@ pub(super) fn start<T: Clone + PartialEq>(
     }
 }
 
+/// As [`start`], but a value that is shown already is waited for too, so that the caller asks the device before saying it is so.
+pub(super) fn start_and_ask<T: Clone + PartialEq>(
+    reading: &mut Reading<WriteState<T>>,
+    value: T,
+    now: Timestamp,
+    feature: Feature,
+) -> Result<bool, ApiError> {
+    if let Reading::Value {
+        value: state,
+        freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+    } = reading
+        && *state == WriteState::Confirmed(value.clone())
+        && let Ok(pending) = state.clone().request(value.clone(), now)
+    {
+        *state = pending;
+        return Ok(true);
+    }
+    start(reading, value, now, feature)
+}
+
 /// The device reported `value`: it confirms the change that asked for it, and keeps another waiting.
 pub(super) fn report<T: Clone + PartialEq>(
     reading: &mut Reading<WriteState<T>>,

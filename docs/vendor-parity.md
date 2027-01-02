@@ -691,7 +691,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |
 | The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |
-| Any change | Soundcore P40i, P31i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |
+| Any change | Soundcore P40i, P31i (but noise control), AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |
 | Noise control | Soundcore Sport X20 | (b) five bytes or six | the usual recording (`06 81`), all modes | the same |
 | Anything | Soundcore, 12 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
 | Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
@@ -732,17 +732,17 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Low latency | Huawei FreeBuds Pro 4 | (b) one saw head control there | the app switching it once (`2B 6C`) | the same |
 | Equalizer presets | Huawei FreeBuds 4 | (b) two readings of the maker's app | the earbuds' own list (`2B 4A`) once | the same |
 | Equalizer presets | Huawei FreeBuds SE 2, FreeClip, FreeLace Pro 2 | (a) | the usual recording | the same |
-| Noise control | Huawei FreeBuds 3, Pro, Studio, FreeLace Pro | (a) for reading it back (3), for one byte (FreeLace Pro) and for the layout (Pro, Studio) | the usual recording, with the reading | the same |
+| Noise control | Huawei FreeBuds Pro, Studio | (a) for the layout | the usual recording, with the reading | the same |
 | Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, 3i, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
 | In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
-| Everything | Huawei FreeLace and 7 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
+| Everything | Huawei FreeLace and 2 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
 | Noise cancelling level, kind of transparency | vivo and iQOO, the 38 models of the maker's list | (b) no source gives the levels of each model that the captures bear out: the one list by noise class has "balanced" where real TWS 4 and 5 use "standard" | the maker's app choosing each level once, on the model | `vivo/models.rs` |
 | Battery | vivo Headphones, iQOO Headphones | (g) nothing says which of the four battery bytes is the headphones' own | one answer to the battery question with the charge known | `vivo/models.rs` |
 | Touch, spatial audio, preset "immersive audio" (4) | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier FitClip Ultra; mode 3 of the W820NB Plus | (e) the question drops the link; (b) two real pairs disagree, wind or a call | nothing for the FitClip; the W820NB Plus: the app choosing wind once | the same |
-| Noise control, equalizer, sound mode | Edifier, 19 models from the maker's list | (g) which group of modes each has is told by the device (`D8`), which we do not ask yet | building; then one owner | `edifier/catalog.rs` |
+| Equalizer, sound mode | Edifier, 19 models from the maker's list | (g) no source says which model has which; noise control is there since 2027-01-02 where the earbuds name their group (`D8`) | one owner of each | `edifier/catalog.rs` |
 | Everything | Edifier, 9 models by name only | (a) or none | battery and one change of noise control | the same |
 | Noise control | Moondrop Pudding, MIRAGE | (b) two projects give two of the values opposite meanings | an owner who listens to each once | `earbuds/models/moondrop.rs` |
 | Gestures | Technics, Moondrop, Motorola, Baseus; for both earbuds at once: 1MORE | (g) not built | building | the models' files there |
@@ -750,7 +750,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer, spatial audio, LDAC | Haylou S40 | (b) for the equalizer and spatial audio; (e) LDAC restarts the headphones | an owner who reads each preset back and says what "dynamic" and "static" do | `earbuds/models/haylou.rs` |
 | Everything | QCY, 10 names that products with two kinds of chip share | (g) the advert says which chip it is, and our link does not pass that on | building | `docs/earbuds-id-audit.md` |
 | Two devices where LDAC ends it, LDAC, sleep mode, equalizer, gestures of the older JieLi models and of those with ZR's chips, in-ear detection `2C` | QCY | (e) the first two restart the earbuds; (b) for sleep mode; (g) the rest is not built | for sleep mode a listener; else building | `earbuds/models/qcy.rs`, `qcy_items.rs` |
-| Everything | TOZO on Airoha's and JuXin's protocols | (g) not built | building | `earbuds/models/tozo.rs` |
+| Everything but the battery | TOZO on Airoha's chips; everything on JuXin's | (b) on Airoha's the reading of noise control contradicts itself; (g) JuXin's is not built | an owner who switches each mode once | `earbuds/models/tozo.rs` |
 | Noise control | TOZO NC9 Pro, Open X2 Pro | (g) a mark of theirs is explained nowhere | an owner who says which modes the maker's app shows | the same |
 | Spatial audio, LDAC | TOZO | (e) they may restart the earbuds (the own equalizer is there on 37 models since 2027-01-02) | a page that says so first | the same |
 | Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |

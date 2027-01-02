@@ -623,7 +623,13 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
             let mut sent = huawei::guard::SENT_HUAWEI
                 .iter()
                 .chain(huawei::guard::SENT_HONOR);
-            sent.find(|s| u32::from(s.command) == key)?.what
+            let official = || {
+                let mut all = huawei::guard::OFFICIAL_HUAWEI.iter();
+                all.find(|o| u32::from(o.command) == key).map(|o| o.what)
+            };
+            sent.find(|s| u32::from(s.command) == key)
+                .map(|s| s.what)
+                .or_else(official)?
         }
         Family::Jabra => {
             let code = |command: u8, setting: u8| format!("{command:02X} {setting:02X}");

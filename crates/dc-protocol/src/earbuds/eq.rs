@@ -228,7 +228,9 @@ pub fn spec(model: &Model, code: Option<&str>) -> Option<&'static Spec> {
         | Maker::Tozo
         | Maker::Google
         | Maker::Beats
-        | Maker::Jbl => return None,
+        | Maker::Jbl
+        | Maker::Shokz
+        | Maker::Skullcandy => return None,
     };
     list.iter().find(|(k, _)| *k == key).map(|(_, s)| *s)
 }

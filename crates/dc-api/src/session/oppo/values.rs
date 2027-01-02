@@ -795,7 +795,7 @@ const fn component_of(part: Part) -> Option<u8> {
         Part::Left => Some(1),
         Part::Right => Some(2),
         Part::Case => Some(3),
-        Part::Single => None,
+        Part::Single | Part::FirstEarbud | Part::SecondEarbud => None,
     }
 }
 

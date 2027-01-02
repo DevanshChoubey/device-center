@@ -1,7 +1,7 @@
 //! Earbuds and headphones that answer: each has one setting, says what it has, and takes a change of it or not.
 //!
 //! provenance: derived-doc. The layouts are those the session tests of each brand name (`crates/dc-api/src/session/*/tests.rs`,
-//! `tests/fixtures`); the P31i's state is a real one (`crates/dc-protocol/src/soundcore/captures/d1202_01.83.txt`). The values and the
+//! `tests/fixtures`); the P40i's state is a real one (`crates/dc-protocol/src/soundcore/captures/a3955_01.61.txt`). The values and the
 //! times are ours.
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -33,12 +33,14 @@ pub(crate) struct Buds {
 pub(crate) enum Brand {
     /// The CMF Buds: noise control.
     Cmf,
-    /// The P31i: noise control mode.
+    /// The P40i: noise control mode.
     Soundcore,
     /// The `FreeBuds` SE 2: equalizer.
     Huawei,
     /// The W200BT Plus: equalizer.
     Edifier,
+    /// The P31i, which needed a trial once.
+    P31i,
 }
 
 #[derive(Clone)]
@@ -87,6 +89,7 @@ impl Buds {
         match self.brand {
             Brand::Cmf => "CMF Buds",
             Brand::Soundcore => "Pocket Earbuds",
+            Brand::P31i => "soundcore P31i",
             Brand::Huawei => "HUAWEI FreeBuds SE 2",
             Brand::Edifier => "EDIFIER W200BT Plus",
         }
@@ -96,12 +99,19 @@ impl Buds {
         match self.brand {
             Brand::Cmf => vec![NOTHING],
             Brand::Huawei => vec![SPP_UUID],
-            Brand::Soundcore => {
-                // As `d1202.toml:3` of the device simulator has it, in the table of the models.
+            Brand::P31i => {
                 let mut all = dc_protocol::soundcore::models::SOUNDCORE_MODELS.iter();
                 vec![
                     SPP_UUID,
                     all.find(|m| m.name == "P31i").unwrap().vendor_uuid(),
+                ]
+            }
+            Brand::Soundcore => {
+                // The vendor service that follows from the model's code, as the table of the models has it.
+                let mut all = dc_protocol::soundcore::models::SOUNDCORE_MODELS.iter();
+                vec![
+                    SPP_UUID,
+                    all.find(|m| m.name == "P40i").unwrap().vendor_uuid(),
                 ]
             }
             Brand::Edifier => vec![dc_protocol::edifier::models::EDIFIER_UUID],
@@ -122,7 +132,7 @@ impl Buds {
         }
         match self.brand {
             Brand::Cmf => self.cmf(frame),
-            Brand::Soundcore => self.soundcore(frame),
+            Brand::Soundcore | Brand::P31i => self.soundcore(frame),
             Brand::Huawei => self.huawei(frame),
             Brand::Edifier => self.edifier(frame),
         }
@@ -153,8 +163,11 @@ impl Buds {
         let command = [frame[5], frame[6]];
         let says = match command {
             [1, 1] => {
-                let text =
-                    include_str!("../../../dc-protocol/src/soundcore/captures/d1202_01.83.txt");
+                let text = if self.brand == Brand::P31i {
+                    include_str!("../../../dc-protocol/src/soundcore/captures/d1202_01.83.txt")
+                } else {
+                    include_str!("../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt")
+                };
                 let state = text.lines().find_map(|l| l.strip_prefix("< 0101 "));
                 let mut state = hex(state.unwrap());
                 state[119] = self.has;

@@ -158,6 +158,30 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Baseus, 0x80, "Bluetooth addresses"),
     never(Protocol::Baseus, 0x94, "volume limit"),
     never(Protocol::Baseus, 0x97, "two devices"),
+    never(Protocol::BaseusWrapped, 0x01, "asks for everything, with Bluetooth addresses"),
+    never(Protocol::BaseusWrapped, 0x22, "buttons"),
+    never(Protocol::BaseusWrapped, 0x31, "writes an equalizer curve, which cannot be read back"),
+    never(Protocol::BaseusWrapped, 0x75, "codec: drops the link"),
+    never(Protocol::BaseusWrapped, 0x79, "sleep mode"),
+    never(Protocol::BaseusWrapped, 0x80, "Bluetooth addresses"),
+    never(Protocol::BaseusWrapped, 0x94, "volume limit"),
+    never(Protocol::BaseusWrapped, 0x97, "two devices"),
+    never(Protocol::Baseus, 0x10, "a sound in the ear"),
+    never(Protocol::BaseusWrapped, 0x10, "a sound in the ear"),
+    never(Protocol::Baseus, 0x1A, "firmware update"),
+    never(Protocol::BaseusWrapped, 0x1A, "firmware update"),
+    never(Protocol::Baseus, 0x37, "restores the default controls"),
+    never(Protocol::BaseusWrapped, 0x37, "restores the default controls"),
+    never(Protocol::Baseus, 0x3C, "starts pairing"),
+    never(Protocol::BaseusWrapped, 0x3C, "starts pairing"),
+    never(Protocol::Baseus, 0x3D, "connects or forgets another device"),
+    never(Protocol::BaseusWrapped, 0x3D, "connects or forgets another device"),
+    never(Protocol::Baseus, 0x3E, "names and addresses of other devices"),
+    never(Protocol::BaseusWrapped, 0x3E, "names and addresses of other devices"),
+    never(Protocol::Baseus, 0x4D, "a hearing profile"),
+    never(Protocol::BaseusWrapped, 0x4D, "a hearing profile"),
+    never(Protocol::Baseus, 0x7F, "measures the ear"),
+    never(Protocol::BaseusWrapped, 0x7F, "measures the ear"),
     never(Protocol::Technics, 0x0001, "provisions the model id"),
     never(Protocol::Technics, 0x0003, "writes the colour"),
     never(Protocol::Technics, 0x0005, "voice prompt language"),
@@ -187,6 +211,29 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Technics, 0x1C00, "firmware update"),
     never(Protocol::Technics, 0x1C01, "firmware update"),
     never(Protocol::Technics, 0x2C01, "sound in the earbuds"),
+    never(Protocol::Shokz, 0x4006, "test: tunes the sound processing"),
+    never(Protocol::Shokz, 0x400A, "test: tunes the noise reduction"),
+    never(Protocol::Shokz, 0x4010, "turns two devices off, which can drop the link"),
+    never(Protocol::Shokz, 0x4012, "factory reset"),
+    never(Protocol::Shokz, 0x4014, "leaves update mode"),
+    never(Protocol::Shokz, 0x4021, "rings an earbud: a sound in the ear"),
+    never(Protocol::Shokz, 0x4022, "reconnects, used around updates"),
+    never(Protocol::Shokz, 0x402F, "handshake of the firmware updater"),
+    never(Protocol::Shokz, 0x4030, "handshake of the firmware updater"),
+    never(Protocol::Shokz, 0x4057, "plays the ringtone"),
+    never(Protocol::Shokz, 0x4061, "diagnostics"),
+    never(Protocol::Shokz, 0x4062, "diagnostics"),
+    never(Protocol::Shokz, 0x4064, "renames the earbuds"),
+    never(Protocol::Shokz, 0x4065, "head tracking calibration"),
+    never(Protocol::Shokz, 0x4070, "Wi-Fi, stores a password"),
+    never(Protocol::Shokz, 0x4071, "Wi-Fi, stores a password"),
+    never(Protocol::Shokz, 0x407F, "deletes music"),
+    never(Protocol::Shokz, 0x4080, "deletes music"),
+    never(Protocol::Shokz, 0x4090, "erases the storage"),
+    never(Protocol::Shokz, 0x40A0, "firmware over Wi-Fi"),
+    never(Protocol::Shokz, 0x40A1, "firmware over Wi-Fi"),
+    never(Protocol::Shokz, 0x4103, "deletes recordings"),
+    never(Protocol::Shokz, 0x4104, "signs in to the maker's AI service"),
     never(Protocol::Haylou, 0x0200, "the name"),
     never(Protocol::Haylou, 0x0900, "the Bluetooth address"),
     never(Protocol::Haylou, 0x0808, "codec: restarts the headphones"),
@@ -306,6 +353,14 @@ pub static NEVER_SENT: &[Never] = &[
 /// What the command is for, in our words, if it is one that is sent.
 #[must_use]
 pub fn name_of(protocol: Protocol, id: u16) -> Option<&'static str> {
+    // The OpenMeet2 takes what the OpenMeet does, beside what is its own.
+    if protocol == Protocol::ShokzMeet2 {
+        return named(protocol, id).or_else(|| named(Protocol::Shokz, id));
+    }
+    named(protocol, id)
+}
+
+fn named(protocol: Protocol, id: u16) -> Option<&'static str> {
     let more = QUESTIONS.iter().chain(MORE_CHANGES);
     more.clone()
         .find(|(p, q, _)| *p == protocol && *q == id)
@@ -336,6 +391,7 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Technics
         | Protocol::Haylou
         | Protocol::Qcy
@@ -343,10 +399,15 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Tozo
         | Protocol::Pixel2020
         | Protocol::PixelA
-        | Protocol::Beats => protocol,
-        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
-            Protocol::JblChip
-        }
+        | Protocol::Beats
+        | Protocol::Shokz => protocol,
+        Protocol::ShokzMeet2 => Protocol::Shokz,
+        Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail => Protocol::JblChip,
     }
 }
 

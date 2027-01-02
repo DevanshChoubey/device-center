@@ -22,8 +22,8 @@ use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::{Model, at_first, in_form};
 use dc_protocol::earbuds::readable;
 use dc_protocol::earbuds::{
-    Ask, Cell, Heard, Protocol, Side, What, batteries, guard, heard, opening, question, replaces,
-    tells_firmware,
+    Ask, Cell, Heard, Protocol, Side, What, asks_the_other_earbud, batteries, guard, heard,
+    opening, question, replaces, tells_firmware,
 };
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -48,6 +48,9 @@ const WAIT: Duration = Duration::from_secs(2);
 /// After so long without an answer none is expected any more.
 const FORGET: Duration = Duration::from_secs(30);
 
+/// Why the earbud that does not lead has no battery, on a model where it is never asked for.
+const NOT_THE_OTHER: &str =
+    "not reported by this model: only the earbud that the computer talks to tells its battery";
 /// Why no setting is read from earbuds that report another model than their name says.
 const OTHER_MODEL: &str = "the earbuds report another model than their name says, so device-center reads only their batteries; if \
      you renamed them, give them their model name back";
@@ -521,6 +524,16 @@ impl Session {
             Side::Left => [Part::Left, Part::Right],
             Side::Right => [Part::Right, Part::Left],
         };
+        if !asks_the_other_earbud(self.model.protocol) {
+            let [_, other] = parts;
+            self.state.send_modify(|s| {
+                if let Some(part) = s.battery.iter_mut().find(|p| p.part == other) {
+                    part.reading = Reading::Unsupported {
+                        reason: NOT_THE_OTHER.to_owned(),
+                    };
+                }
+            });
+        }
         for (part, level) in parts.into_iter().zip(self.roles) {
             if let Some(RoleLevel(level)) = level {
                 let charging = None;

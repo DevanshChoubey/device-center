@@ -22,10 +22,10 @@ mod values;
 use std::convert::Infallible;
 use std::future::pending;
 
-use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
+use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading, WriteState};
 use dc_protocol::huawei::frame::{Decoder, Frame};
 use dc_protocol::huawei::gestures::Row;
-use dc_protocol::huawei::guard::encode;
+use dc_protocol::huawei::guard::{Refusal, encode};
 use dc_protocol::huawei::messages::{
     AI_AWARENESS_SET, AWARENESS_TIME_SET, Batteries, DOUBLE_TAP_SET, EQ_SET, HOLD_MODES_SET,
     HOLD_SET, LATENCY, Message, NOISE_SET, Request, WEAR_SET, decode,
@@ -40,14 +40,16 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::huawei::{
-    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Slot,
-    gesture_no_way_back, huawei_unreadable, keeps_level, repeats_level,
+    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, STRENGTH_UNKNOWN,
+    Slot, either, gesture_no_way_back, huawei_unreadable, keeps_level, oldest_form, repeats_level,
+    sends_strength,
 };
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 use gestures::slot_of;
 use values::{
     Heard, NOT_SAID, ONLY_CANCELLING, all_read, battery, expire, invalid, not_read_yet,
-    other_model, own, refused, report, silent, start, words,
+    other_model, own, refused, report, silent, start, start_and_ask, words,
 };
 
 /// Why a preset the model's row has is refused.
@@ -62,20 +64,28 @@ pub(crate) async fn run_huawei(
     model: &'static HuaweiModel,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    kept: Curves,
 ) -> SessionEnd {
+    let device = state.borrow().id;
+    // What noise cancelling last said on an earlier link: sent with a change, and never shown.
+    let cancelling = sends_strength(model)
+        .then(|| kept.strength(device))
+        .flatten();
     let span = info_span!("session", device = %state.borrow().id.short());
     let session = Session {
         rx: link.rx,
         tx: link.tx,
         clock,
         model,
+        newer: false,
         state,
         commands,
         decoder: Decoder::new(),
         identity: Identity::Unknown,
         wait_until: None,
         level: None,
-        cancelling: None,
+        cancelling,
+        kept,
         offered: Vec::new(),
         write: None,
         initialised: false,
@@ -123,12 +133,16 @@ struct Session {
     tx: mpsc::Sender<Vec<u8>>,
     clock: Clock,
     model: &'static HuaweiModel,
+    /// The earbuds answered the newer question for the noise control, on a model that may answer either way.
+    newer: bool,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
     decoder: Decoder,
     identity: Identity,
     /// What has not come by this time had no reply.
     wait_until: Option<Instant>,
+    /// Where what is known of a device is kept.
+    kept: Curves,
     /// The level byte last reported, in any mode.
     level: Option<u8>,
     /// The level byte last reported while noise cancelling was on.
@@ -239,6 +253,10 @@ impl Session {
             (Feature::HoldModes, Request::HoldModes),
         ] {
             if self.model.lacks(feature).is_none() {
+                // Asked the newer way first, where either may answer.
+                if request == Request::Noise && either(self.model) {
+                    self.send(Request::NoiseNewer).await?;
+                }
                 self.send(request).await?;
             }
         }
@@ -345,6 +363,8 @@ impl Session {
             Message::Answer(command) => self.answer(command).await?,
             // Until the model number is known these bytes may mean something else.
             Message::Noise { .. }
+            | Message::NoiseOld { .. }
+            | Message::NoiseChanged
             | Message::InEar { .. }
             | Message::WearDetection(_)
             | Message::LowLatency(_)
@@ -355,7 +375,16 @@ impl Session {
             | Message::Hold { .. }
             | Message::HoldModes { .. }
                 if self.identity != Identity::Same => {}
-            Message::Noise { mode, level } => self.noise(mode, level, live),
+            Message::Noise { mode, level } => {
+                self.newer = either(self.model);
+                self.noise(mode, level, live);
+                self.send_held_mode().await?;
+            }
+            Message::NoiseOld { mode } => {
+                self.noise(mode, 0, live);
+                self.send_held_mode().await?;
+            }
+            Message::NoiseChanged => self.noise_changed().await?,
             Message::InEar { left, right } => self.in_ear(left, right, live),
             Message::WearDetection(byte) => {
                 self.switch(Feature::WearDetection, "wearing detection", byte, read);
@@ -436,6 +465,8 @@ impl Session {
                     Part::Left => Some(0),
                     Part::Right => Some(1),
                     Part::Case => Some(2),
+                    // No Huawei report is without its sides.
+                    Part::FirstEarbud | Part::SecondEarbud => continue,
                 };
                 let level = match at {
                     None => b.single.filter(|_| one),
@@ -462,7 +493,7 @@ impl Session {
                 let worn = match ear.part {
                     Part::Left => left,
                     Part::Right => right,
-                    Part::Single | Part::Case => None,
+                    Part::Single | Part::Case | Part::FirstEarbud | Part::SecondEarbud => None,
                 };
                 if let Some(value) = worn {
                     ear.reading = Reading::Value { value, freshness };
@@ -473,6 +504,7 @@ impl Session {
 
     /// The device answered a change: ask what it reports now, once.
     async fn answer(&mut self, command: u16) -> Result<(), Stop> {
+        let noise_question = self.noise_question();
         let Some(write) = self
             .write
             .as_mut()
@@ -482,7 +514,7 @@ impl Session {
         };
         let (changed, request) = match write.setting {
             HuaweiSetting::NoiseControl(_) | HuaweiSetting::CancellingLevel(_) => {
-                (NOISE_SET, Request::Noise)
+                (NOISE_SET, noise_question)
             }
             HuaweiSetting::WearDetection(_) => (WEAR_SET, Request::WearDetection),
             HuaweiSetting::LowLatency(_) => (LATENCY, Request::LowLatency),
@@ -530,6 +562,12 @@ impl Session {
         let cancelling = value == NoiseMode::NoiseCancelling;
         self.level = Some(level);
         if cancelling {
+            if sends_strength(self.model) && self.cancelling != Some(level) {
+                let device = self.state.borrow().id;
+                if let Err(error) = self.kept.keep_strength(device, level) {
+                    debug!(%error, "the noise cancelling strength was not kept");
+                }
+            }
             self.cancelling = Some(level);
         }
         let wanted = match self.wanted(Feature::NoiseControl) {
@@ -542,6 +580,52 @@ impl Session {
         if self.model.lacks(Feature::CancellingLevel).is_none() {
             self.cancelling_level(level, cancelling, freshness);
         }
+    }
+
+    /// The question for the noise control mode in the form these earbuds answer.
+    fn noise_question(&self) -> Request {
+        if self.newer {
+            Request::NoiseNewer
+        } else {
+            Request::Noise
+        }
+    }
+
+    /// The mode was changed on the earbuds and they did not say to what: what was read is no longer the mode, and it is asked
+    /// for. A change that is waiting goes on waiting for the mode it asked for.
+    async fn noise_changed(&mut self) -> Result<(), Stop> {
+        if self.model.lacks(Feature::NoiseControl).is_some() {
+            return Ok(());
+        }
+        if self.wanted(Feature::NoiseControl).is_none() {
+            let levels = self.model.lacks(Feature::CancellingLevel).is_none();
+            self.readings(|h| {
+                h.noise_control = Reading::Error(ReadError::NotReadYet);
+                if levels {
+                    h.cancelling_level = Reading::Error(ReadError::NotReadYet);
+                }
+            });
+            let until = after_reply_wait();
+            self.wait_until = Some(self.wait_until.map_or(until, |at| at.max(until)));
+        }
+        let ask = self.noise_question();
+        self.send(ask).await
+    }
+
+    /// A change that waited for the mode to be asked for first is sent, unless the earbuds just said that it is so already.
+    async fn send_held_mode(&mut self) -> Result<(), Stop> {
+        let Some(write) = self
+            .write
+            .as_mut()
+            .filter(|w| matches!(w.setting, HuaweiSetting::NoiseControl(_)))
+        else {
+            return Ok(());
+        };
+        let Some(bytes) = write.before.take() else {
+            return Ok(());
+        };
+        write.due = after_reply_wait();
+        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
 
     fn cancelling_level(&mut self, level: u8, cancelling: bool, freshness: Freshness) {
@@ -651,6 +735,12 @@ impl Session {
                     hold: None,
                     reply,
                 };
+                if self.asks_first(setting) {
+                    write.before = Some(bytes);
+                    self.write = Some(write);
+                    let ask = self.noise_question();
+                    return self.send(ask).await;
+                }
                 if let HuaweiSetting::Gesture(slot, _) = setting {
                     write.before = Some(bytes);
                     self.write = Some(write);
@@ -681,6 +771,21 @@ impl Session {
                 feature: words(feature),
             }),
         }
+    }
+
+    /// Whether the earbuds are asked for the mode before a change that looks done: the oldest models do not always say that
+    /// their mode was changed on them.
+    fn asks_first(&self, setting: HuaweiSetting) -> bool {
+        let HuaweiSetting::NoiseControl(mode) = setting else {
+            return false;
+        };
+        oldest_form(self.model) && self.state.borrow().huawei.as_ref().is_some_and(|h| {
+            matches!(
+                &h.noise_control,
+                Reading::Value { value: WriteState::Pending { requested, last_confirmed, .. }, .. }
+                    if *requested == mode && *last_confirmed == mode
+            )
+        })
     }
 
     /// The bytes of the change, or `None` when the device reported the value on this link already.
@@ -732,13 +837,18 @@ impl Session {
         if let Some(reason) = held {
             return Err(ApiError::Refused { reason });
         }
-        let bytes = encode(self.model, self.request(setting)).map_err(|r| refused(r, feature))?;
+        let bytes = self.bytes_of(setting)?;
+        let old = oldest_form(self.model);
         let now = self.clock.now();
         let mut begun = Err(ApiError::StateUnknown {
             feature: words(feature),
         });
         self.readings(|h| {
             begun = match setting {
+                // On the oldest models a mode that is shown already is asked for before it is called done.
+                HuaweiSetting::NoiseControl(v) if old => {
+                    start_and_ask(&mut h.noise_control, v, now, feature)
+                }
                 HuaweiSetting::NoiseControl(v) => start(&mut h.noise_control, v, now, feature),
                 HuaweiSetting::CancellingLevel(v) => {
                     start(&mut h.cancelling_level, v, now, feature)
@@ -762,8 +872,22 @@ impl Session {
         Ok(begun?.then_some((setting, bytes)))
     }
 
+    /// The bytes that ask for `setting`, or why they cannot be made.
+    fn bytes_of(&self, setting: HuaweiSetting) -> Result<Vec<u8>, ApiError> {
+        encode(self.model, self.request(setting)).map_err(|r| {
+            if r == Refusal::LevelUnknown && sends_strength(self.model) {
+                ApiError::Refused {
+                    reason: STRENGTH_UNKNOWN,
+                }
+            } else {
+                refused(r, setting.feature())
+            }
+        })
+    }
+
     fn request(&self, setting: HuaweiSetting) -> Request {
         match setting {
+            HuaweiSetting::NoiseControl(mode) if self.newer => Request::SetNoiseResume(mode),
             HuaweiSetting::NoiseControl(mode) => Request::SetNoise {
                 mode,
                 level: if repeats_level(self.model) {

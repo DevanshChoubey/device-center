@@ -391,12 +391,13 @@ async fn headphones_are_listed_as_headphones() {
 
 // derived-upstream: OpenSCQ30 tools/soundcore-device-faker/devices/d1202.toml:3, d1202c.toml:3 and d1301.toml:3, b9d2bab. The P31i, the
 // R60i NC and the Sleep A30 are recognised by their own UUID and listed as earbuds. Their states are of real ones (dc-protocol captures/issues.rs).
+// The P31i takes its noise control since 2027-01-01 (PairFree docs/soundcore/PROTOCOL.md L733, 67877f4).
 // The R60i NC's UUID has no `d` before its code (`71202c`), so the helper above, which builds A series UUIDs, cannot make it.
 #[tokio::test(start_paused = true)]
 async fn the_d_series_earbuds_are_listed_by_their_own_uuid() {
     use SettingsSupport::{CliOnly, ReadingsOnly};
     for (uuid, model, settings) in [
-        ("0cf12d31-fac3-4553-bd80-d6832e7d1202", "P31i", ReadingsOnly),
+        ("0cf12d31-fac3-4553-bd80-d6832e7d1202", "P31i", CliOnly),
         ("0cf12d31-fac3-4553-bd80-d6832e71202c", "R60i NC", CliOnly),
         (
             "0cf12d31-fac3-4553-bd80-d6832e7d1301",

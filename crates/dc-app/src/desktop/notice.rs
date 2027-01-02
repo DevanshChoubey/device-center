@@ -94,6 +94,8 @@ fn is_low(name: &str, part: Part) -> String {
         Part::Left => format!("{name}: left earbud battery is low"),
         Part::Right => format!("{name}: right earbud battery is low"),
         Part::Case => format!("{name}: case battery is low"),
+        Part::FirstEarbud => format!("{name}: battery of earbud 1 is low"),
+        Part::SecondEarbud => format!("{name}: battery of earbud 2 is low"),
     }
 }
 

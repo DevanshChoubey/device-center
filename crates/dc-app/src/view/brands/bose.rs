@@ -465,7 +465,7 @@ fn in_ear(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
             Part::Left => "Left earbud",
             Part::Right => "Right earbud",
             // dc-api lists the two earbuds only.
-            Part::Case | Part::Single => continue,
+            Part::Case | Part::Single | Part::FirstEarbud | Part::SecondEarbud => continue,
         };
         // dc-api gives no state for an earbud whose report cannot be relied on.
         let reading = match &p.reading {

@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use dc_core::DeviceId;
-use dc_protocol::buds_trial::{BudsTrial, Tried, tried};
+use dc_protocol::buds_trial::{BudsTrial, Tried, retired, tried};
 use serde::{Deserialize, Serialize};
 
 use super::{BudsTrialView, BudsValue};
@@ -53,9 +53,11 @@ impl Running {
         }
     }
 
-    /// Its entry in the list; `None` for a file of another version.
+    /// Its entry in the list, also one that an older version had; `None` for a file of another version.
     pub(super) fn tried(&self) -> Option<&'static Tried> {
-        tried(&self.is.model).filter(|t| t.trial == self.is.trial)
+        tried(&self.is.model)
+            .or_else(|| retired(&self.is.model))
+            .filter(|t| t.trial == self.is.trial)
     }
 }
 
