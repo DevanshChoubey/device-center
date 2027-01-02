@@ -134,7 +134,8 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
 | HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
 | HONOR Earbuds 3 Pro | OpenFreebuds (frames of a real pair with Honor's app); PairFree (the app, and a report from another real pair) | Three modes, four levels, AI awareness and its time, double tap on each earbud, press and hold and its modes, wearing detection. Charging is shown: PairFree's report names the field |
-| FreeBuds Pro, Studio | A project was used on them | None: batteries and firmware only |
+| FreeBuds Pro | A project was used on them | None: batteries and firmware only |
+| FreeBuds Studio | Touch lock: official, AI Life 11.0.2.305 (PairFree `67877f47` `docs/huawei/PROTOCOL.md` L123 and `HuaweiTalk.kt` `BARE_READS`), not tried. The question `01 2D` is the two bytes `01 01`, a field that declares a value and has none | Touch controls on or locked (`01 2C`, 1 on, 0 locked) |
 | FreeLace Pro | Huawei's app | Noise control in the oldest form (`2B 05`, below). One battery |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | Noise control off and on, in the oldest form (`2B 05`, below) |
 | FreeBuds 3i | Official, AI Life: product ZA02 (Walrus). Not tried. Asked for the batteries as that app does, by tag 1 alone | Double tap and press and hold (below) |
@@ -256,4 +257,4 @@ Source: PairFree `67877f4`, `data/honor/devices.json` (the product data of HONOR
   Needed: one model answer (`01 07`) from each, or the owner's word that this pattern is enough (a wrong number only means nothing is changed).
 - **CHOICE Earbuds X5:** the app's data has it, but a real one was changed with a one-byte `2B 04` (Nezerkill/honor-earbuds `470d310`), not the app's two bytes. Closed.
 - **A mode changed on the earbuds:** `2B 03` with tag 1 says so (PairFree L149); the mode is then asked for again.
-- **Huawei, sources allow, not built:** double tap and press and hold of the HONOR FlyPods 3 and Magic Earbuds; FreeBuds Studio touch lock (`01 2D`, `01 2C`). From `docs/huawei/PROTOCOL.md` L118-L213.
+- **Huawei, sources allow, not built:** double tap and press and hold of the HONOR FlyPods 3 and Magic Earbuds. From `docs/huawei/PROTOCOL.md` L118-L213.

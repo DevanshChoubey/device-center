@@ -28,7 +28,7 @@ use dc_protocol::huawei::gestures::Row;
 use dc_protocol::huawei::guard::{Refusal, encode};
 use dc_protocol::huawei::messages::{
     AI_AWARENESS_SET, AWARENESS_TIME_SET, Batteries, DOUBLE_TAP_SET, EQ_SET, HOLD_MODES_SET,
-    HOLD_SET, LATENCY, Message, NOISE_SET, Request, WEAR_SET, decode,
+    HOLD_SET, LATENCY, Message, NOISE_SET, Request, TOUCH_SET, WEAR_SET, decode,
 };
 use dc_protocol::huawei::models::{OTHER_MODEL, row};
 use dc_transport::Link;
@@ -217,6 +217,7 @@ impl Session {
                 }
                 not_read_yet(&mut h.wear_detection, lacks(Feature::WearDetection));
                 not_read_yet(&mut h.low_latency, lacks(Feature::LowLatency));
+                not_read_yet(&mut h.touch_controls, lacks(Feature::TouchControls));
                 not_read_yet(&mut h.eq_preset, lacks(Feature::Equalizer));
                 for one in &mut h.gestures {
                     not_read_yet(&mut one.reading, None);
@@ -245,6 +246,7 @@ impl Session {
             (Feature::NoiseControl, Request::Noise),
             (Feature::WearDetection, Request::WearDetection),
             (Feature::LowLatency, Request::LowLatency),
+            (Feature::TouchControls, Request::TouchControls),
             (Feature::Equalizer, Request::Equalizer),
             (Feature::AiAwareness, Request::AiAwareness),
             (Feature::AwarenessTime, Request::AwarenessTime),
@@ -305,6 +307,7 @@ impl Session {
                     }
                     silent(&mut h.wear_detection, ReadError::NoReply);
                     silent(&mut h.low_latency, ReadError::NoReply);
+                    silent(&mut h.touch_controls, ReadError::NoReply);
                     silent(&mut h.eq_preset, ReadError::NoReply);
                     honor::no_reply(&mut h.honor);
                     for one in &mut h.gestures {
@@ -368,6 +371,7 @@ impl Session {
             | Message::InEar { .. }
             | Message::WearDetection(_)
             | Message::LowLatency(_)
+            | Message::TouchControls(_)
             | Message::Equalizer { .. }
             | Message::AiAwareness(_)
             | Message::AwarenessTime(_)
@@ -391,6 +395,9 @@ impl Session {
             }
             Message::LowLatency(byte) => {
                 self.switch(Feature::LowLatency, "low latency", byte, read);
+            }
+            Message::TouchControls(byte) => {
+                self.switch(Feature::TouchControls, "touch controls", byte, read);
             }
             Message::Equalizer { current, offered } => self.equalizer(current, offered, read),
             Message::AiAwareness(byte) => self.ai_awareness(byte, read),
@@ -435,6 +442,7 @@ impl Session {
                         asked_again(&mut h.cancelling_level);
                         asked_again(&mut h.wear_detection);
                         asked_again(&mut h.low_latency);
+                        asked_again(&mut h.touch_controls);
                         asked_again(&mut h.eq_preset);
                         honor::asked_again(&mut h.honor);
                         for one in &mut h.gestures {
@@ -518,6 +526,7 @@ impl Session {
             }
             HuaweiSetting::WearDetection(_) => (WEAR_SET, Request::WearDetection),
             HuaweiSetting::LowLatency(_) => (LATENCY, Request::LowLatency),
+            HuaweiSetting::TouchControls(_) => (TOUCH_SET, Request::TouchControls),
             HuaweiSetting::Equalizer(_) => (EQ_SET, Request::Equalizer),
             HuaweiSetting::AiAwareness(_) => (AI_AWARENESS_SET, Request::AiAwareness),
             HuaweiSetting::AwarenessTime(_) => (AWARENESS_TIME_SET, Request::AwarenessTime),
@@ -661,6 +670,7 @@ impl Session {
             Some(
                 HuaweiSetting::WearDetection(on)
                 | HuaweiSetting::LowLatency(on)
+                | HuaweiSetting::TouchControls(on)
                 | HuaweiSetting::AiAwareness(on),
             ) => Some(on),
             Some(_) | None => None,
@@ -675,6 +685,8 @@ impl Session {
         self.readings(|h| {
             let reading = if feature == Feature::LowLatency {
                 &mut h.low_latency
+            } else if feature == Feature::TouchControls {
+                &mut h.touch_controls
             } else if feature == Feature::AiAwareness {
                 &mut h.honor.ai_awareness
             } else {
@@ -828,6 +840,7 @@ impl Session {
                 | HuaweiSetting::CancellingLevel(_)
                 | HuaweiSetting::WearDetection(_)
                 | HuaweiSetting::LowLatency(_)
+                | HuaweiSetting::TouchControls(_)
                 | HuaweiSetting::Equalizer(_)
                 | HuaweiSetting::AiAwareness(_)
                 | HuaweiSetting::AwarenessTime(_)
@@ -855,6 +868,7 @@ impl Session {
                 }
                 HuaweiSetting::WearDetection(v) => start(&mut h.wear_detection, v, now, feature),
                 HuaweiSetting::LowLatency(v) => start(&mut h.low_latency, v, now, feature),
+                HuaweiSetting::TouchControls(v) => start(&mut h.touch_controls, v, now, feature),
                 HuaweiSetting::Equalizer(v) => start(&mut h.eq_preset, v, now, feature),
                 HuaweiSetting::AiAwareness(_)
                 | HuaweiSetting::AwarenessTime(_)
@@ -899,6 +913,7 @@ impl Session {
             HuaweiSetting::CancellingLevel(level) => Request::SetLevel(level),
             HuaweiSetting::WearDetection(on) => Request::SetWearDetection(on),
             HuaweiSetting::LowLatency(on) => Request::SetLowLatency(on),
+            HuaweiSetting::TouchControls(on) => Request::SetTouchControls(on),
             HuaweiSetting::Equalizer(preset) => Request::SetEqualizer(preset),
             HuaweiSetting::AiAwareness(on) => Request::SetAiAwareness(on),
             HuaweiSetting::AwarenessTime(time) => Request::SetAwarenessTime(time),
@@ -930,6 +945,7 @@ impl Session {
             Feature::CancellingLevel => expire(&mut h.cancelling_level),
             Feature::WearDetection => expire(&mut h.wear_detection),
             Feature::LowLatency => expire(&mut h.low_latency),
+            Feature::TouchControls => expire(&mut h.touch_controls),
             Feature::Equalizer => expire(&mut h.eq_preset),
             Feature::InEar => {}
             Feature::AiAwareness

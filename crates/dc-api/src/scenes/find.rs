@@ -669,6 +669,7 @@ fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
             HuaweiSetting::CancellingLevel(_)
             | HuaweiSetting::WearDetection(_)
             | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::TouchControls(_)
             | HuaweiSetting::Equalizer(_)
             | HuaweiSetting::AiAwareness(_)
             | HuaweiSetting::AwarenessTime(_)

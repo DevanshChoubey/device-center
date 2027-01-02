@@ -1262,6 +1262,8 @@ no choice is marked. A gesture the earbuds give no answer about has its row with
 **FreeBuds 3i gestures** (proposed, not yet approved). Scene `huawei-gestures-3i`. The group "Gestures" with "Double tap, left" and ", right" (also "Noise control") and one "Press and hold", whose choices are noise modes:
 "Noise cancelling and off", "Noise cancelling, awareness and off", "Noise cancelling and awareness", "Awareness and off", "Nothing". Only what the earbuds list is offered.
 
+**FreeBuds Studio touch controls** (proposed, not yet approved). Scene `huawei-studio`. The group "Gestures" with one switch, "Touch controls", under it "Off locks them: a touch on the headphones does nothing".
+
 ## Add device: no line about dcx (2026-12-21)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line

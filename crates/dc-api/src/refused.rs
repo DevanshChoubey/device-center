@@ -668,6 +668,7 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
         in_ear,
         wear_detection,
         low_latency,
+        touch_controls,
         eq_preset,
         eq_offered: _,
         honor:
@@ -690,6 +691,7 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
     parts(in_ear, reason);
     one(wear_detection, reason);
     one(low_latency, reason);
+    one(touch_controls, reason);
     one(eq_preset, reason);
     one(ai_awareness, reason);
     one(awareness_time, reason);

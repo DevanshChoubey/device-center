@@ -68,6 +68,10 @@ pub const AI_AWARENESS_SET: u16 = 0x2B69;
 pub const AI_AWARENESS_REPORT: u16 = 0x2B6A;
 /// Asks for low latency and changes it, by the tag of the field.
 pub const LATENCY: u16 = 0x2B6C;
+/// Ask whether the touch controls are on.
+pub const TOUCH: u16 = 0x012D;
+/// Turn the touch controls on or lock them.
+pub const TOUCH_SET: u16 = 0x012C;
 
 /// The tag of the answer to a change. It carries the same number for a change that was made and for
 /// one that was not (`docs/huawei-id-audit.md`), so it proves nothing.
@@ -358,6 +362,10 @@ pub enum Request {
     SetWearDetection(bool),
     /// Change low latency.
     SetLowLatency(bool),
+    /// Ask whether the touch controls are on.
+    TouchControls,
+    /// Turn the touch controls on, or lock them.
+    SetTouchControls(bool),
     /// Change the equalizer preset.
     SetEqualizer(EqPreset),
     /// Change AI awareness.
@@ -427,6 +435,8 @@ pub enum Message {
     WearDetection(u8),
     /// Low latency, as a byte.
     LowLatency(u8),
+    /// Whether the touch controls are on: 0 locked, 1 on.
+    TouchControls(u8),
     /// The equalizer.
     Equalizer {
         /// The number of the preset in use.
@@ -495,6 +505,7 @@ fn known(frame: &Frame) -> Option<Message> {
         WEAR => one(frame.field(1)).map(Message::WearDetection),
         LATENCY if frame.field(RESULT).is_some() => Some(Message::Answer(LATENCY)),
         LATENCY => one(frame.field(2)).map(Message::LowLatency),
+        TOUCH => one(frame.field(1)).map(Message::TouchControls),
         EQ => Some(Message::Equalizer {
             current: one(frame.field(2))?,
             offered: frame.field(3).unwrap_or_default().to_vec(),
@@ -515,7 +526,7 @@ fn known(frame: &Frame) -> Option<Message> {
             right: one(frame.field(2))?,
         }),
         NOISE_SET | WEAR_SET | EQ_SET | AI_AWARENESS_SET | AWARENESS_TIME_SET | DOUBLE_TAP_SET
-        | HOLD_SET | HOLD_MODES_SET | TRIPLE_TAP_SET | SWIPE_SET | PINCH_SET => {
+        | HOLD_SET | HOLD_MODES_SET | TRIPLE_TAP_SET | SWIPE_SET | PINCH_SET | TOUCH_SET => {
             Some(Message::Answer(frame.command))
         }
         _ => None,

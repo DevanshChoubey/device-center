@@ -691,6 +691,23 @@ pub static AGREED: &[Agreed] = &[
         "config/config_ZAAP.json: soundQuality.isSupportGameLow",
         "data/huawei/devices.json#L1448"
     ),
+    Agreed {
+        model: "HUAWEI FreeBuds Studio",
+        what: Has(Feature::TouchControls),
+        command: 0x012C,
+        basis: Basis::Official {
+            app: "HUAWEI AI Life 11.0.2.305, Smart Audio plugin",
+            place: "product ZA06: touch enable (studio_touch)",
+            read_in: source!(
+                "Omega-Destroyer/PairFree",
+                "67877f47ebce79ce2893799384f36ee48eb0e36e",
+                "docs/huawei/PROTOCOL.md#L123",
+                "touch enable",
+                0x012C
+            ),
+        },
+        tried: false,
+    },
     ai_life!(
         "HUAWEI FreeBuds 3i",
         "product ZA02 (Walrus): battery",

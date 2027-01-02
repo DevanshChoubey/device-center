@@ -931,6 +931,7 @@ fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
     }
     r.setting("wear_detection", &h.wear_detection);
     r.setting("low_latency", &h.low_latency);
+    r.setting("touch_controls", &h.touch_controls);
     r.setting("equalizer", &h.eq_preset);
     r.setting("ai_awareness", &h.honor.ai_awareness);
     r.setting("ai_awareness_time", &h.honor.awareness_time);

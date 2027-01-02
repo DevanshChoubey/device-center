@@ -77,6 +77,10 @@
             pick("tl", "Double tap, left", "play", TAPS.slice(0, 4).concat([["nc", "Noise control"]], TAPS.slice(4))),
             pick("tr", "Double tap, right", "next", TAPS.slice(0, 4).concat([["nc", "Noise control"]], TAPS.slice(4))),
             pick("hold", "Press and hold", "all", [STEPS[2], STEPS[0], STEPS[1], STEPS[3], ["none", "Nothing"]]) ] } ] }) },
+      // Headphones with one battery; the touch controls can be locked.
+      { id: "hwst", name: "Demo Studio", model: "HUAWEI FreeBuds Studio", brand: "Huawei", cls: "headphones", parts: [{ key: "s", label: "Battery", pct: 70 }], about: { firmware: "1.0.0.100" },
+        page: () => ({ note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: touch controls. They come from the maker's own app. A change counts only when the earbuds confirm it.", groups: [
+          { title: "Gestures", rows: [{ type: "switch", key: "touch", title: "Touch controls", sub: "Off locks them: a touch on the headphones does nothing", value: "on" }] } ] }) },
       // Its equalizer is in one source only: tried in try-it.js.
       { id: "hwse", name: "Demo SE 2", model: "HUAWEI FreeBuds SE 2", brand: "Huawei", cls: "earbuds", parts, about: { firmware: "5.0.0.110" },
         page: () => ({ groups: [
@@ -120,6 +124,7 @@
       "huawei-gestures-pinch": ["Pinch, and one double tap for both", { dev: "hw7" }],
       "huawei-gestures-clip": ["Swipe for each earbud", { dev: "hwclip" }],
       "huawei-gestures-3i": ["Press and hold as a choice of noise modes", { dev: "hw3i" }],
+      "huawei-studio": ["Touch controls of the headphones", { dev: "hwst" }],
       "huawei-honor": ["Honor", { dev: "honor" }],
       "huawei-honor-3": ["Honor with gestures", { dev: "honor3" }],
       "huawei-honor-3-off": ["Off, AI awareness off, level not said yet", { dev: "honor3", f: { nc: "off", said: "no", ai: "off" } }],

@@ -23,6 +23,11 @@ pub(crate) enum HuaweiChange {
         /// The level.
         level: Level,
     },
+    /// The touch controls of the FreeBuds Studio: on, or locked.
+    TouchControls {
+        /// On, or off to lock them.
+        state: OnOff,
+    },
     /// Wearing detection: the earbuds pause the music when you take one out.
     WearDetection {
         /// On or off.
@@ -203,6 +208,7 @@ impl HuaweiChange {
                 Level::Moderate => CancellingLevel::Moderate,
                 Level::Ultra => CancellingLevel::Ultra,
             }),
+            Self::TouchControls { state } => HuaweiSetting::TouchControls(state.is_on()),
             Self::WearDetection { state } => HuaweiSetting::WearDetection(state.is_on()),
             Self::LowLatency { state } => HuaweiSetting::LowLatency(state.is_on()),
             Self::Equalizer { preset } => HuaweiSetting::Equalizer(match preset {

@@ -830,6 +830,13 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
             noise(NoiseMode::Off, Some(2)),
             "5A0007002B0401020000D22D",
         ),
+        // provenance: derived-upstream: PairFree 67877f47 docs/huawei/PROTOCOL.md L123 (`01 2C`, tag 1, 0 locked); the
+        // frame is assembled from it, the CRC computed apart.
+        (
+            "HUAWEI FreeBuds Studio",
+            Request::SetTouchControls(false),
+            "5A000600012C01010094B6",
+        ),
     ] {
         let sent = encode(model(name), request).unwrap();
         assert_eq!(sent, unspaced(bytes), "{name} {request:?}");

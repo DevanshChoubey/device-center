@@ -71,6 +71,7 @@ pub(super) fn not_confirmed(r: &mut HonorReadings, feature: Feature) {
         | Feature::InEar
         | Feature::WearDetection
         | Feature::LowLatency
+        | Feature::TouchControls
         | Feature::Equalizer
         | Feature::Gestures => {}
     }
@@ -98,6 +99,7 @@ pub(super) fn begin(
         | HuaweiSetting::CancellingLevel(_)
         | HuaweiSetting::WearDetection(_)
         | HuaweiSetting::LowLatency(_)
+        | HuaweiSetting::TouchControls(_)
         | HuaweiSetting::Equalizer(_)
         | HuaweiSetting::Gesture(..) => Err(ApiError::StateUnknown {
             feature: super::values::words(feature),

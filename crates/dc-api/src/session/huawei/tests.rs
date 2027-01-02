@@ -25,6 +25,7 @@ use crate::saved_curves::Curves;
 use crate::session::COMMAND_CAPACITY;
 
 mod gestures;
+mod touch;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 

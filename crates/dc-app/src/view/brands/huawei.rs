@@ -90,6 +90,13 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
 
     k.group("Gestures");
+    if has(Feature::TouchControls) {
+        k.switch("Touch controls", &r.touch_controls, |on| {
+            Setting::Huawei(HuaweiSetting::TouchControls(on))
+        })
+        .sub("Off locks them: a touch on the headphones does nothing")
+        .read_only(refuses(model, Feature::TouchControls));
+    }
     if has(Feature::DoubleTap) {
         gestures(&mut k, model, r);
     }
@@ -196,11 +203,12 @@ fn plain(reason: &str) -> String {
 }
 
 /// The features with a row of their own on every model that has them.
-const ROWS: [Feature; 8] = [
+const ROWS: [Feature; 9] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::Equalizer,
     Feature::LowLatency,
+    Feature::TouchControls,
     Feature::WearDetection,
     Feature::AiAwareness,
     Feature::DoubleTap,

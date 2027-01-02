@@ -43,6 +43,7 @@ fn device(model: &'static str) -> DeviceSnapshot {
             .to_vec(),
         wear_detection: live(true),
         low_latency: live(false),
+        touch_controls: live(true),
         eq_preset: live(EqPreset::Bass),
         eq_offered: vec![1, 2, 3, 9, 10],
         honor: HonorReadings {

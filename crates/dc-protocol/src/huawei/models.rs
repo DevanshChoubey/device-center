@@ -48,6 +48,8 @@ pub enum Feature {
     WearDetection,
     /// Low latency.
     LowLatency,
+    /// The touch controls of the headphones: on or locked.
+    TouchControls,
     /// The equalizer preset.
     Equalizer,
     /// AI awareness: the earbuds go to awareness while you speak.
@@ -65,11 +67,12 @@ pub enum Feature {
 }
 
 /// The features that are settings.
-const SETTINGS: [Feature; 11] = [
+const SETTINGS: [Feature; 12] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::WearDetection,
     Feature::LowLatency,
+    Feature::TouchControls,
     Feature::Equalizer,
     Feature::AiAwareness,
     Feature::AwarenessTime,
@@ -212,6 +215,7 @@ impl HuaweiModel {
             Feature::InEar
             | Feature::WearDetection
             | Feature::LowLatency
+            | Feature::TouchControls
             | Feature::AiAwareness
             | Feature::AwarenessTime
             | Feature::DoubleTap
@@ -351,7 +355,7 @@ use CancellingLevel::{Cozy, Dynamic, General, Intelligent, Moderate, Ultra};
 use EqPreset::{Adaptive, Bass, Default, Game, Movie, Podcast, Sport, Treble, Voice};
 use Feature::{
     AiAwareness, AwarenessTime, CancellingLevel as Level, DoubleTap, Equalizer, Hold, HoldModes,
-    InEar, LowLatency, NoiseControl, WearDetection,
+    InEar, LowLatency, NoiseControl, TouchControls, WearDetection,
 };
 
 const RESUME: Noise = Noise {
@@ -697,6 +701,7 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
         evidence: Evidence::Used,
         class: DeviceClass::Headphones,
         one_battery: true,
+        others: &[TouchControls],
         ..named("HUAWEI FreeBuds Studio", &["00003B"])
     },
     HuaweiModel {
@@ -934,7 +939,7 @@ mod tests {
         assert_eq!(m.level(4), CancellingLevel::Unknown(4));
         assert_eq!(m.level_byte(General), None);
         for feature in SETTINGS {
-            let open = !matches!(feature, Equalizer | LowLatency | Gestures);
+            let open = !matches!(feature, Equalizer | LowLatency | TouchControls | Gestures);
             assert_eq!(m.never_changes(feature).is_none(), open, "{feature:?}");
         }
         for (reported, same) in [

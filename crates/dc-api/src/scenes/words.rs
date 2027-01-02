@@ -306,6 +306,7 @@ fn huawei(setting: HuaweiSetting) -> Words {
         HuaweiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(on)),
         HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
         HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(on)),
+        HuaweiSetting::TouchControls(on) => of("Touch controls", on_off(on)),
         HuaweiSetting::AiAwareness(on) => of("AI awareness", on_off(on)),
         HuaweiSetting::AwarenessTime(time) => of("Goes back after", said(&time)),
         HuaweiSetting::DoubleTap(side, tap) => of(

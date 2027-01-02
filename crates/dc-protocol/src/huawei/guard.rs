@@ -17,7 +17,7 @@ use super::messages::{
     AI_AWARENESS, AI_AWARENESS_SET, AWARENESS_TIME, AWARENESS_TIME_SET, BATTERY, CancellingLevel,
     DOUBLE_TAP, DOUBLE_TAP_SET, EQ, EQ_SET, HOLD, HOLD_MODES, HOLD_MODES_SET, HOLD_SET, INFO,
     LATENCY, NOISE, NOISE_OLD, NOISE_SET, NoiseMode, PINCH, PINCH_SET, Request, SWIPE, SWIPE_SET,
-    Side, TRIPLE_TAP, TRIPLE_TAP_SET, WEAR, WEAR_SET,
+    Side, TOUCH, TOUCH_SET, TRIPLE_TAP, TRIPLE_TAP_SET, WEAR, WEAR_SET,
 };
 use super::models::{Feature, HuaweiModel, Maker, NAME_ONLY, Second};
 use crate::wire::Source;
@@ -170,13 +170,27 @@ pub struct Official {
     pub source: Source,
 }
 
-/// The one official command of Huawei's oldest models.
-pub static OFFICIAL_HUAWEI: &[Official] = &[Official {
-    command: NOISE_OLD,
-    what: "ask for noise control as the oldest models do",
-    place: "HUAWEI AI Life's Smart Audio plugin, its legacy ANC switch",
-    source: pairfree_app!("docs/huawei/PROTOCOL.md#L118", "Legacy ANC switch", 0x2B05),
-}];
+/// The commands of Huawei's app that no second source has.
+pub static OFFICIAL_HUAWEI: &[Official] = &[
+    Official {
+        command: TOUCH,
+        what: "ask whether the touch controls are on",
+        place: "HUAWEI AI Life's Smart Audio plugin, touch enable of the FreeBuds Studio",
+        source: pairfree_app!("docs/huawei/PROTOCOL.md#L123", "Touch enable", 0x012D),
+    },
+    Official {
+        command: TOUCH_SET,
+        what: "turn the touch controls on or lock them",
+        place: "HUAWEI AI Life's Smart Audio plugin, touch enable of the FreeBuds Studio",
+        source: pairfree_app!("docs/huawei/PROTOCOL.md#L123", "Touch enable", 0x012C),
+    },
+    Official {
+        command: NOISE_OLD,
+        what: "ask for noise control as the oldest models do",
+        place: "HUAWEI AI Life's Smart Audio plugin, its legacy ANC switch",
+        source: pairfree_app!("docs/huawei/PROTOCOL.md#L118", "Legacy ANC switch", 0x2B05),
+    },
+];
 
 /// Every command sent to Huawei earbuds.
 pub static SENT_HUAWEI: &[Sent] = &[
@@ -802,6 +816,15 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
         }
         Request::WearDetection => (WEAR, read(model, Feature::WearDetection, 1)?),
         Request::LowLatency => (LATENCY, read(model, Feature::LowLatency, 2)?),
+        // The app's question declares one byte of its first tag and does not carry it (`HuaweiTalk.BARE_READS`).
+        Request::TouchControls => {
+            read(model, Feature::TouchControls, 1)?;
+            (TOUCH, vec![1, 1])
+        }
+        Request::SetTouchControls(on) => {
+            changes(model, Feature::TouchControls)?;
+            (TOUCH_SET, vec![1, 1, u8::from(on)])
+        }
         Request::Equalizer => (EQ, read(model, Feature::Equalizer, 2)?),
         Request::SetNoise { mode, level } => {
             changes(model, Feature::NoiseControl)?;
@@ -950,6 +973,8 @@ fn gestures(model: &HuaweiModel, request: Request) -> Result<(u16, Vec<u8>), Ref
         | Request::SetNoiseResume(_)
         | Request::WearDetection
         | Request::LowLatency
+        | Request::TouchControls
+        | Request::SetTouchControls(_)
         | Request::Equalizer
         | Request::SetNoise { .. }
         | Request::SetLevel(_)

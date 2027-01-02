@@ -45,6 +45,11 @@ pub(crate) fn lines(h: &HuaweiReadings) -> Vec<(String, String)> {
             reading(&h.eq_preset, |w| write_state(w, |v| preset(*v))),
         ),
     ]);
+    // The FreeBuds Studio's alone.
+    if !matches!(h.touch_controls, dc_core::Reading::Unsupported { .. }) {
+        let on = reading(&h.touch_controls, |w| write_state(w, |v| switch(*v)));
+        lines.push(("Touch controls".to_owned(), on));
+    }
     lines.extend(honor(&h.honor));
     for one in &h.gestures {
         let does = reading(&one.reading, |w| {
@@ -104,6 +109,7 @@ pub(crate) fn confirmed_value(
         HuaweiSetting::CancellingLevel(_) => crate::confirmed(&h.cancelling_level, |v| level(*v)),
         HuaweiSetting::WearDetection(_) => crate::confirmed(&h.wear_detection, |v| switch(*v)),
         HuaweiSetting::LowLatency(_) => crate::confirmed(&h.low_latency, |v| switch(*v)),
+        HuaweiSetting::TouchControls(_) => crate::confirmed(&h.touch_controls, |v| switch(*v)),
         HuaweiSetting::Equalizer(_) => crate::confirmed(&h.eq_preset, |v| preset(*v)),
         HuaweiSetting::AiAwareness(_) => crate::confirmed(&h.honor.ai_awareness, |v| switch(*v)),
         HuaweiSetting::AwarenessTime(_) => crate::confirmed(&h.honor.awareness_time, |v| time(*v)),

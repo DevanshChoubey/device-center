@@ -58,7 +58,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | 5 | 5: noise control on the Pro, Pro 2 and 2a, and more by model |
 | Sennheiser | 19 | 19 |
-| Huawei | 32, of these 1 by name only | 29 |
+| Huawei | 32, of these 1 by name only | 30 |
 | Honor | 13, of these 2 by name only | 9: noise control; the Earbuds 3 Pro also AI awareness and gestures |
 | vivo, iQOO | 43 | 43: by model; 38 of them only from the maker's own list |
 | Jabra | 33 | 33: noise control, equalizer and more, by model |

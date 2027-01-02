@@ -36,6 +36,9 @@ pub struct HuaweiReadings {
     pub wear_detection: Reading<WriteState<bool>>,
     /// Low latency.
     pub low_latency: Reading<WriteState<bool>>,
+    /// The touch controls: on, or locked.
+    #[serde(default = "unread_switch")]
+    pub touch_controls: Reading<WriteState<bool>>,
     /// The equalizer preset.
     pub eq_preset: Reading<WriteState<EqPreset>>,
     /// The numbers of the presets the earbuds say they offer; empty while they have not said.
@@ -47,6 +50,11 @@ pub struct HuaweiReadings {
     /// The gestures of Huawei earbuds, those the model has, in the order to show them.
     #[serde(default)]
     pub gestures: Vec<GestureReading>,
+}
+
+/// A switch that an older snapshot does not have.
+fn unread_switch() -> Reading<WriteState<bool>> {
+    Reading::Error(ReadError::NotReadYet)
 }
 
 /// One gesture of Huawei earbuds.
@@ -90,6 +98,8 @@ pub enum HuaweiSetting {
     WearDetection(bool),
     /// Turn low latency on or off.
     LowLatency(bool),
+    /// Turn the touch controls on, or lock them.
+    TouchControls(bool),
     /// Change the equalizer preset.
     Equalizer(EqPreset),
     /// Turn AI awareness on or off.
@@ -115,6 +125,7 @@ impl HuaweiSetting {
             Self::CancellingLevel(_) => Feature::CancellingLevel,
             Self::WearDetection(_) => Feature::WearDetection,
             Self::LowLatency(_) => Feature::LowLatency,
+            Self::TouchControls(_) => Feature::TouchControls,
             Self::Equalizer(_) => Feature::Equalizer,
             Self::AiAwareness(_) => Feature::AiAwareness,
             Self::AwarenessTime(_) => Feature::AwarenessTime,
@@ -356,6 +367,7 @@ const fn name(feature: Feature) -> Option<&'static str> {
         Feature::InEar => None,
         Feature::WearDetection => Some("wearing detection"),
         Feature::LowLatency => Some("low latency"),
+        Feature::TouchControls => Some("touch controls"),
         Feature::Equalizer => Some("equalizer"),
         Feature::AiAwareness => Some("AI awareness"),
         Feature::AwarenessTime => Some("time of AI awareness"),
@@ -385,6 +397,7 @@ pub fn no_way_back(
         | Feature::InEar
         | Feature::WearDetection
         | Feature::LowLatency
+        | Feature::TouchControls
         | Feature::Equalizer
         | Feature::AiAwareness
         // One at a time: `tap_no_way_back` and `gesture_no_way_back`.
@@ -413,6 +426,7 @@ pub fn no_way_back(
         | Feature::InEar
         | Feature::WearDetection
         | Feature::LowLatency
+        | Feature::TouchControls
         | Feature::AiAwareness
         | Feature::AwarenessTime
         | Feature::DoubleTap
@@ -597,6 +611,7 @@ impl HuaweiReadings {
                 .to_vec(),
             wear_detection: of(model, Feature::WearDetection, why),
             low_latency: of(model, Feature::LowLatency, why),
+            touch_controls: of(model, Feature::TouchControls, why),
             eq_preset: of(model, Feature::Equalizer, why),
             eq_offered: Vec::new(),
             honor: HonorReadings {
@@ -633,6 +648,7 @@ impl HuaweiReadings {
             in_ear,
             wear_detection,
             low_latency,
+            touch_controls,
             eq_preset,
             eq_offered: _,
             honor,
@@ -645,6 +661,7 @@ impl HuaweiReadings {
         }
         stale(wear_detection, since, end_writes);
         stale(low_latency, since, end_writes);
+        stale(touch_controls, since, end_writes);
         stale(eq_preset, since, end_writes);
         let HonorReadings {
             ai_awareness,

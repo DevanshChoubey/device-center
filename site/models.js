@@ -439,7 +439,7 @@ window.siteModels = [
 ["Huawei","FreeBuds SE 3","change"],
 ["Huawei","FreeBuds SE 4 ANC","change"],
 ["Huawei","FreeBuds SE 5 MAX","change"],
-["Huawei","FreeBuds Studio","shown"],
+["Huawei","FreeBuds Studio","change"],
 ["Huawei","FreeClip","change"],
 ["Huawei","FreeClip 2","change"],
 ["Huawei","FreeLace","name"],

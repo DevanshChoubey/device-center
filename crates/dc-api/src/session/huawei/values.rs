@@ -76,6 +76,7 @@ pub(super) const fn words(feature: Feature) -> &'static str {
         Feature::InEar => "in-ear state",
         Feature::WearDetection => "wearing detection",
         Feature::LowLatency => "low latency",
+        Feature::TouchControls => "touch controls",
         Feature::Equalizer => "equalizer",
         Feature::AiAwareness => "AI awareness",
         Feature::AwarenessTime => "time of AI awareness",
@@ -208,6 +209,7 @@ pub(super) fn other_model(h: &mut HuaweiReadings, model: &HuaweiModel) {
     }
     no(&mut h.wear_detection, model.lacks(Feature::WearDetection));
     no(&mut h.low_latency, model.lacks(Feature::LowLatency));
+    no(&mut h.touch_controls, model.lacks(Feature::TouchControls));
     no(&mut h.eq_preset, model.lacks(Feature::Equalizer));
     let r = &mut h.honor;
     no(&mut r.ai_awareness, model.lacks(Feature::AiAwareness));
@@ -240,6 +242,7 @@ pub(super) fn all_read(s: &DeviceSnapshot) -> bool {
                 && read(&h.cancelling_level)
                 && read(&h.wear_detection)
                 && read(&h.low_latency)
+                && read(&h.touch_controls)
                 && read(&h.eq_preset)
                 && super::honor::all_read(&h.honor)
                 && h.gestures.iter().all(|one| read(&one.reading))

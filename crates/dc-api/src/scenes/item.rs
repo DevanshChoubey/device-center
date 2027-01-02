@@ -387,6 +387,7 @@ fn bluetooth(setting: &Setting) -> bool {
             | HuaweiSetting::LowLatency(_)
             | HuaweiSetting::Equalizer(_) => true,
             HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::TouchControls(_)
             | HuaweiSetting::AiAwareness(_)
             | HuaweiSetting::AwarenessTime(_)
             | HuaweiSetting::DoubleTap(..)
