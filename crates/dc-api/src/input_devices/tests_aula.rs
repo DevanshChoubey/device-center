@@ -46,12 +46,17 @@ struct State {
     /// The model it says it is, and the second byte of its firmware, when not those of [`Mouse::new`].
     model: Option<u8>,
     firmware: Option<u8>,
+    /// It says nothing at all.
+    silent: bool,
     /// Its DPI button is pressed just after it was written to.
     pressed: bool,
 }
 
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
+        if self.silent {
+            return Vec::new();
+        }
         let mut said = frame.to_vec();
         let at = usize::from(u16::from_le_bytes([frame[5], frame[6]]));
         let length = usize::from(frame[4]);
@@ -146,7 +151,12 @@ fn kept_blocks(dir: &std::path::Path) -> Vec<Vec<u8>> {
         .unwrap()
         .map(|f| f.unwrap().path())
         .collect();
-    files.sort_by_key(|f| (f.file_name().unwrap().len() < 40, f.clone()));
+    // Those set aside by their number, then the one in use.
+    files.sort_by_key(|f| {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        let number = name.strip_suffix(".json").and_then(|n| n.rsplit_once('-'));
+        number.map_or(u32::MAX, |(_, n)| n.parse().unwrap())
+    });
     let block = |f: &std::path::PathBuf| {
         let text = std::fs::read_to_string(f).unwrap();
         let record: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -191,6 +201,10 @@ impl Rig {
             .settings
             .unwrap()
             .kept_copy
+    }
+
+    fn keep(&self) -> Result<WriteOutcome, ApiError> {
+        self.service.keep_settings_as_they_are(self.id).wait()
     }
 
     fn put_back(&self) -> Result<WriteOutcome, ApiError> {
@@ -455,4 +469,94 @@ fn the_copy_of_another_model_says_nothing_of_this_mouse() {
     let second = rig(&mouse, Some(dir.path()));
     assert_eq!(second.kept(), None);
     assert!(second.put_back().is_err());
+}
+
+// One rule: a change is refused if and only if a notice that stops changes is shown, whatever the mouse now says it is.
+#[test]
+fn a_cut_off_that_stops_changes_is_always_shown_with_a_way_out() {
+    for change in [
+        |m: &mut State| m.model = Some(7),
+        |m: &mut State| m.firmware = Some(0x06),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mouse, _) = cut_off(dir.path());
+        mouse.with(change);
+        let second = rig(&mouse, Some(dir.path()));
+        assert_eq!(second.kept(), Some(KeptCopy::CutOffUnknown));
+        assert!(second.set(InputSetting::Debounce(8)).is_err());
+        assert!(second.put_back().is_err());
+        assert_eq!(second.keep(), Ok(WriteOutcome::Confirmed));
+        assert_eq!(second.kept(), None);
+        assert_eq!(
+            second.set(InputSetting::Debounce(8)),
+            Ok(WriteOutcome::Confirmed)
+        );
+        assert_eq!(kept_blocks(dir.path()).first(), Some(&block()));
+    }
+}
+
+#[test]
+fn a_cut_off_put_back_records_what_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new();
+    mouse.with(|m| m.by_receiver = true);
+    let first = rig(&mouse, Some(dir.path()));
+    let stages = [450, 850, 800].map(|d| Dpi { x: d, y: d }).to_vec();
+    let wanted = InputSetting::DpiStages(DpiStages { stages, active: 0 });
+    assert_eq!(first.set(wanted), Ok(WriteOutcome::Confirmed));
+    let written = first.block();
+    mouse.with(|m| m.cut_after = Some(m.written.saturating_add(1)));
+    assert_ne!(first.put_back(), Ok(WriteOutcome::Confirmed));
+    let file = dir
+        .path()
+        .join("kept-settings")
+        .join(format!("{}.json", first.id));
+    let record: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let from: Vec<u8> = serde_json::from_value(record["from"].clone()).unwrap();
+    assert_eq!(from, written);
+}
+
+#[test]
+fn a_note_that_other_settings_changed_can_be_dismissed_and_keeps_the_old_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new();
+    let rig = rig(&mouse, Some(dir.path()));
+    mouse.with(|m| m.also = Some(100));
+    rig.set(InputSetting::Debounce(8)).unwrap();
+    mouse.with(|m| m.also = None);
+    assert_eq!(rig.kept(), Some(KeptCopy::OthersChanged));
+    assert_eq!(rig.keep(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.kept(), None);
+    assert_eq!(kept_blocks(dir.path()), [block()]);
+    rig.set(InputSetting::MotionSync(true)).unwrap();
+    assert_eq!(kept_blocks(dir.path()).first(), Some(&block()));
+}
+
+#[test]
+fn a_copy_is_set_aside_also_when_the_mouse_does_not_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mouse, _) = cut_off(dir.path());
+    let second = rig(&mouse, Some(dir.path()));
+    mouse.with(|m| m.silent = true);
+    second.service.refresh();
+    tests::settle(&second.service);
+    assert_eq!(second.keep(), Ok(WriteOutcome::Confirmed));
+    mouse.with(|m| m.silent = false);
+    assert_eq!(rig(&mouse, Some(dir.path())).kept(), None);
+}
+
+#[test]
+fn of_the_copies_set_aside_the_first_and_the_newest_few_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new();
+    let rig = rig(&mouse, Some(dir.path()));
+    for turn in 0..8_u8 {
+        // Something else wrote the mouse each time, so each copy takes the place of the one before.
+        mouse.with(|m| m.block[100] = turn);
+        rig.service.read_settings(rig.id).wait().unwrap();
+        rig.set(InputSetting::MotionSync(turn % 2 == 0)).unwrap();
+    }
+    let firsts: Vec<u8> = kept_blocks(dir.path()).iter().map(|b| b[100]).collect();
+    assert_eq!(firsts, [0, 4, 5, 6, 7]);
 }

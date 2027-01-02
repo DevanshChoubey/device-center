@@ -298,12 +298,22 @@ impl KeptCopy {
         }
     }
 
-    /// Whether the person has to say [`InputDevices::keep_settings_as_they_are`], or may: until then nothing is changed.
+    /// Whether nothing is changed until the person has answered it. A change is refused exactly then.
     #[must_use]
-    pub const fn can_keep(self) -> bool {
+    pub const fn blocks(self) -> bool {
         match self {
             Self::CutOff | Self::CutOffUnknown | Self::Damaged => true,
             Self::PutBack | Self::OthersChanged => false,
+        }
+    }
+
+    /// Whether [`InputDevices::keep_settings_as_they_are`] can be asked for: to keep what the mouse holds, or to dismiss
+    /// the note that other settings changed.
+    #[must_use]
+    pub const fn can_keep(self) -> bool {
+        match self {
+            Self::CutOff | Self::CutOffUnknown | Self::Damaged | Self::OthersChanged => true,
+            Self::PutBack => false,
         }
     }
 
@@ -326,16 +336,16 @@ impl KeptCopy {
                 "They are from before the first change here. Nobody is known to have changed a setting on this mouse."
             }
             Self::CutOff => {
-                "The mouse may hold only a part of the settings. Nothing is changed until you put the old ones back or keep them as they are."
+                "The mouse may hold only a part of the settings. It may also be another mouse of the same model as before; keeping it as it is then drops the notice for the other one. You can change settings again once you put the old ones back or keep them as they are."
             }
             Self::CutOffUnknown => {
-                "The mouse holds settings that were not written here, so they cannot be put back from here. The old ones stay saved on this computer. Nothing is changed until you keep them as they are."
+                "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now. The old ones stay saved on this computer. You can change settings again once you keep them as they are."
             }
             Self::OthersChanged => {
-                "The mouse changed other settings together with the one you asked for. Your old settings stay saved on this computer. You can set this one back yourself."
+                "Other settings are different from before too; the mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself."
             }
             Self::Damaged => {
-                "Nothing is changed on this mouse until you set it aside. It is not deleted:"
+                "You can change settings on this mouse again once you set it aside. It is not deleted:"
             }
         }
     }

@@ -3,6 +3,7 @@
 //! bytes of the question; a block (`03` base information, `05` settings) is read between `01` and `02` by its length and place;
 //! byte 7 of the base information is the model, bytes 20 and 21 the firmware.
 
+use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff};
 
 use super::super::{find, settings as all};
@@ -62,8 +63,6 @@ struct Mouse {
     /// The block is another one from this reading on.
     moves_on_reading: Option<usize>,
     readings: usize,
-    /// It repeats a question for this place and says nothing more.
-    echoes: Option<usize>,
     /// It answers a question for this place with the piece of another.
     shifts: Option<usize>,
 }
@@ -99,9 +98,7 @@ impl Mouse {
                         self.block[70] = 10;
                     }
                 }
-                if self.echoes != Some(at) {
-                    said[8..][..length].copy_from_slice(&self.block[at..][..length]);
-                }
+                said[8..][..length].copy_from_slice(&self.block[at..][..length]);
                 if self.shifts == Some(at) {
                     said[5] = said[5].wrapping_add(1);
                 }
@@ -350,22 +347,57 @@ fn two_readings_that_differ_write_nothing() {
 fn a_receiver_whose_mouse_is_away_gets_nothing() {
     let mut mouse = Mouse::new();
     mouse.away = true;
-    mouse.change(AIR, &InputSetting::MotionSync(true));
+    let dialog = mouse.change(AIR, &InputSetting::MotionSync(true));
+    // The answer is the question itself, which says 0: the mouse is not there.
+    let said = dialog.settings().values;
+    assert_eq!(
+        said,
+        [(InputField::MotionSync, Err(ReadError::NotConnected))]
+    );
     assert_eq!(mouse.heard.first(), Some(&0xAA));
     assert!(mouse.heard.iter().all(|c| *c == 0xAA), "{:?}", mouse.heard);
 }
 
 #[test]
-fn a_question_that_comes_back_is_not_a_piece_of_zeros_and_another_place_is_not_this_one() {
-    let spoils: [fn(&mut Mouse); 2] = [|m| m.echoes = Some(112), |m| m.shifts = Some(56)];
-    for spoil in spoils {
+fn an_answer_for_another_place_is_not_taken() {
+    let mut mouse = Mouse::new();
+    mouse.shifts = Some(56);
+    mouse.change(CABLE, &InputSetting::MotionSync(true));
+    assert_eq!(mouse.written, []);
+    assert_eq!(mouse.read(CABLE).offers, []);
+}
+
+// An answer of zeros is the question itself, byte for byte: `aulaar` takes it as what the mouse holds.
+#[test]
+fn pieces_and_information_of_zeros_are_read() {
+    for (product, empty) in [
+        (CABLE, 112..128),
+        (AIR, 72..96),
+        (AIR, 96..120),
+        (AIR, 120..128),
+    ] {
         let mut mouse = Mouse::new();
-        spoil(&mut mouse);
-        mouse.change(CABLE, &InputSetting::MotionSync(true));
-        assert_eq!(mouse.written, []);
-        let said = mouse.read(CABLE);
-        assert!(said.offers.is_empty(), "{said:?}");
+        // The model 0 says nothing but zeros in its ten bytes.
+        mouse.which = 0;
+        mouse.block[empty.clone()].fill(0);
+        let said = mouse.read(product);
+        assert_eq!(said.offers.len(), 7, "{empty:?}");
+        assert!(
+            said.offers.iter().all(|o| o.read_only.is_none()),
+            "{empty:?}"
+        );
     }
+}
+
+#[test]
+fn a_change_that_leaves_a_piece_of_zeros_is_read_back() {
+    let mut mouse = Mouse::new();
+    mouse.block[72..96].fill(0);
+    mouse.block[72] = 1;
+    let dialog = mouse.change(AIR, &InputSetting::StraightLines(false));
+    let copy = dialog.whole_block().unwrap();
+    assert_eq!(copy.after, copy.planned);
+    assert_eq!(mouse.read(AIR).offers.len(), 7);
 }
 
 #[test]

@@ -190,7 +190,7 @@ fn each_state_of_the_kept_settings_offers_what_can_be_done_with_it() {
         (KeptCopy::PutBack, vec!["Put settings back"]),
         (KeptCopy::CutOff, vec!["Put settings back", "Keep as it is"]),
         (KeptCopy::CutOffUnknown, vec!["Keep as it is"]),
-        (KeptCopy::OthersChanged, vec![]),
+        (KeptCopy::OthersChanged, vec!["Dismiss"]),
         (KeptCopy::Damaged, vec!["Set the file aside"]),
     ];
     for (kept, buttons) in all {
@@ -203,7 +203,13 @@ fn each_state_of_the_kept_settings_offers_what_can_be_done_with_it() {
             said = format!("{said} {}", kept_file(id));
         }
         shows("kept", &rig, &[said.as_str()]);
-        for label in ["Put settings back", "Keep as it is", "Set the file aside"] {
+        let labels = [
+            "Put settings back",
+            "Keep as it is",
+            "Set the file aside",
+            "Dismiss",
+        ];
+        for label in labels {
             assert_eq!(rig.has(label), buttons.contains(&label), "{kept:?} {label}");
         }
         // One at a time: while the mouse is asked, nothing else is offered.
@@ -219,6 +225,23 @@ fn each_state_of_the_kept_settings_offers_what_can_be_done_with_it() {
     }
     let (rig, _) = page(fixed());
     assert!(!rig.has("Put settings back"));
+}
+
+#[test]
+fn a_keep_that_failed_says_so() {
+    let mut mouse = fixed();
+    mouse.settings.as_mut().unwrap().kept_copy = Some(KeptCopy::CutOff);
+    let (mut rig, fake) = page(mouse);
+    let reason = "Device Center could not move a file.";
+    fake.0.lock().unwrap().set_ends = Some(Err(dc_api::ApiError::Refused { reason }));
+    rig.click_and_step("Keep as it is");
+    rig.advance_ms(200);
+    let said = painted(&rig);
+    let text = "The saved copy was not set aside.";
+    assert!(
+        said.iter().any(|t| t.contains(text) && t.contains(reason)),
+        "{said:#?}"
+    );
 }
 
 // A mouse that takes all its settings in one block says so before anything is changed, and that nobody tried it.

@@ -2668,8 +2668,8 @@ that each change writes the whole block (asked by the coordinator with the appro
 Scenes `in-settings-kept`, `in-settings-cut`, `in-settings-cut-unknown`, `in-settings-others` and `in-settings-damaged` (pictures
 `review/034-settings-*.png`), on the page of an AULA V9, under the top: one banner with the buttons that can be done. "Put settings back" where the
 mouse holds a block that was written here. "Keep as it is" after a write that was cut off: nothing is changed until one of the two is chosen.
-Where the mouse changed other settings too, there is no button: the old block stays on disk and the one setting can be set back by hand. A copy that
-cannot be read is named, and "Set the file aside" moves it without deleting it. Changed after the review of 2027-01-02: the words and buttons of the
-cut-off and other-settings states need approval again; `cut-unknown` and `damaged` are new.
+Where other settings are different from before too, "Dismiss" takes the note away: the old block stays on disk and the one setting can be set back by
+hand. The words of the cut-off, other-settings and damaged states are those the coordinator asked for with the approval of 2027-01-02. A copy that
+cannot be read is named, and "Set the file aside" moves it without deleting it. The six pictures were approved 2027-01-02 with those words changed; since the second review the cut-off states also say that it may be another mouse.
 
 The picture of `in-settings-first` (`review/034-settings-first.png`) was approved 2027-01-02 by the coordinator, under the owner's delegation.

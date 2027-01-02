@@ -18,7 +18,7 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, 
 
 use super::super::settings::{Dialog, Settings, WholeBlock};
 use super::super::{Exchange, Family, Frame, Model, Plug};
-use super::{BEGIN, END, INFO, ONLINE, READ_SETTINGS, SET_SETTINGS, VISION_LENGTH, reply, report};
+use super::{BEGIN, END, INFO, ONLINE, READ_SETTINGS, SET_SETTINGS, VISION_LENGTH, report};
 
 /// The bytes of the block.
 pub const BLOCK: usize = 128;
@@ -554,7 +554,8 @@ impl Talk {
         let header = whole && said.get(..7) == asked.get(..7);
         match step {
             Step::Online => {
-                let there = reply(asked, said).and_then(|v| v.first().copied());
+                // "0" is the question itself, byte for byte.
+                let there = said.get(8).copied().filter(|_| header);
                 if there == Some(0) {
                     self.fail(ReadError::NotConnected);
                 }
@@ -563,9 +564,9 @@ impl Talk {
             // The ends of a transfer say nothing but that.
             Step::Begin | Step::End => whole && said.get(..4) == asked.get(..4),
             Step::Info(length) | Step::Read(_, length) => {
-                // The question itself is not an answer of zeros: it may be all that comes back.
+                // Zeros are the question itself, byte for byte: our question goes out, so what comes in is the mouse's.
                 let data = said.get(8..).and_then(|d| d.get(..*length));
-                let Some(data) = data.filter(|_| header && said != asked) else {
+                let Some(data) = data.filter(|_| header) else {
                     return false;
                 };
                 match (step, data) {

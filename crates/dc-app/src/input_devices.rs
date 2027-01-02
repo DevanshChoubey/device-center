@@ -1108,15 +1108,16 @@ impl InputHub {
         self.send(id, Change::KeepSettings);
     }
 
-    /// How the last put back of its settings ended, when that was the last change asked of it.
-    pub(crate) fn put_back_ended(&self, id: DeviceId) -> Option<&Result<WriteOutcome, ApiError>> {
+    /// How the last thing done with the kept settings ended, when that was the last change asked of the device: whether
+    /// it was keeping them, and the answer.
+    pub(crate) fn kept_ended(
+        &self,
+        id: DeviceId,
+    ) -> Option<(bool, &Result<WriteOutcome, ApiError>)> {
         match self.ended.get(&id) {
-            Some((Change::PutSettingsBack, answer)) => Some(answer),
-            Some((
-                Change::Setting(_) | Change::Keys(_) | Change::Copy(_) | Change::KeepSettings,
-                _,
-            ))
-            | None => None,
+            Some((Change::PutSettingsBack, answer)) => Some((false, answer)),
+            Some((Change::KeepSettings, answer)) => Some((true, answer)),
+            Some((Change::Setting(_) | Change::Keys(_) | Change::Copy(_), _)) | None => None,
         }
     }
 

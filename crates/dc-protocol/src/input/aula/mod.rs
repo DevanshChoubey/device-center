@@ -241,9 +241,12 @@ pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
     let Some(command) = command_of(asked) else {
         return false;
     };
-    // The ends of a transfer and a write are answered with the question itself.
-    let echo = matches!(command, BEGIN | END | SET_SETTINGS)
-        && report.len() == VISION_LENGTH
+    // The ends of a transfer and a write are answered with the question itself, and so is a question whose answer is zeros:
+    // of the settings, what the model is and whether the mouse is there.
+    let echo = matches!(
+        command,
+        BEGIN | END | SET_SETTINGS | READ_SETTINGS | INFO | ONLINE
+    ) && report.len() == VISION_LENGTH
         && report.get(..4) == asked.get(..4);
     echo || reply(asked, report).is_some()
 }

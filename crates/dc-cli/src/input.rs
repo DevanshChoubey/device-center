@@ -108,8 +108,8 @@ pub(crate) enum InputCommand {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
     },
-    /// Keep the settings such a mouse holds now, after a write was cut off or when its saved copy cannot be read. The copy
-    /// is moved aside, not deleted, and nothing is sent to the mouse.
+    /// Keep the settings such a mouse holds now, after a write was cut off or when its saved copy cannot be read, or
+    /// dismiss the note that other settings changed. Nothing is sent to the mouse, and no saved settings are deleted.
     KeepSettings {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
@@ -485,11 +485,13 @@ fn put_settings_back(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u
 fn keep_settings(devices: &InputDevices, query: &str) -> Result<u8, Failure> {
     let device = find(devices, query)?;
     let id = device.peripheral.id;
-    let read = devices.read_settings(id).wait();
-    read.map_err(|e| failed(&e))?;
+    // The mouse need not answer for this; what it says now only says what there is to keep.
+    if let Err(error) = devices.read_settings(id).wait() {
+        writeln!(io::stderr().lock(), "{error}")?;
+    }
     let kept = devices.keep_settings_as_they_are(id).wait();
     kept.map_err(|e| failed(&e))?;
-    say("The settings stay as the mouse holds them. The saved copy was moved aside, not deleted.")?;
+    say("Done. Nothing was sent to the mouse, and no saved settings were deleted.")?;
     Ok(0)
 }
 
@@ -714,7 +716,11 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
                 say("`dcx input put-settings-back <device>` writes them back.")?;
             }
             if kept.can_keep() {
-                say("`dcx input keep-settings <device>` keeps what the mouse holds.")?;
+                say(if kept.blocks() {
+                    "`dcx input keep-settings <device>` keeps what the mouse holds."
+                } else {
+                    "`dcx input keep-settings <device>` dismisses this."
+                })?;
             }
         }
         let first = device.settings.as_ref();

@@ -15,6 +15,7 @@ use crate::widgets::button::BtnKind;
 const PUT_BACK: &str = "Put settings back";
 const KEEP: &str = "Keep as it is";
 const SET_ASIDE: &str = "Set the file aside";
+const DISMISS: &str = "Dismiss";
 
 /// How loud the banner over the settings is.
 fn kind_of(kept: KeptCopy) -> BannerKind {
@@ -35,15 +36,25 @@ pub(super) fn banner(
     pal: &Palette,
 ) -> Option<Intent> {
     let id = device.peripheral.id;
-    let failed = match core.input_devices.put_back_ended(id) {
-        Some(Ok(WriteOutcome::Confirmed)) | None => None,
-        Some(Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)) => {
-            Some("The mouse did not confirm all of it.".to_owned())
-        }
-        Some(Err(error)) => Some(error.to_string()),
-    };
-    if let Some(why) = failed {
-        let title = "The settings were not put back.";
+    let failed = core
+        .input_devices
+        .kept_ended(id)
+        .and_then(|(keeping, answer)| {
+            let title = if keeping {
+                "The saved copy was not set aside."
+            } else {
+                "The settings were not put back."
+            };
+            let why = match answer {
+                Ok(WriteOutcome::Confirmed) => return None,
+                Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
+                    "The mouse did not confirm all of it.".to_owned()
+                }
+                Err(error) => error.to_string(),
+            };
+            Some((title, why))
+        });
+    if let Some((title, why)) = failed {
         crate::widgets::banner::banner(ui, BannerKind::Warn, title, &why, svgs, pal);
     }
     let settings = device.settings.as_ref()?;
@@ -78,10 +89,10 @@ pub(super) fn banner(
         asks.push(Intent::PutSettingsBack(id));
     }
     if kept.can_keep() {
-        let label = if kept == KeptCopy::Damaged {
-            SET_ASIDE
-        } else {
-            KEEP
+        let label = match kept {
+            KeptCopy::Damaged => SET_ASIDE,
+            KeptCopy::OthersChanged => DISMISS,
+            KeptCopy::PutBack | KeptCopy::CutOff | KeptCopy::CutOffUnknown => KEEP,
         };
         buttons.push(button(label));
         asks.push(Intent::KeepSettings(id));

@@ -655,7 +655,12 @@ impl Worker {
         let shared = Arc::clone(&self.shared);
         shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
-        let slot = desk.awake(known, id)?;
+        // Keeping sends nothing, so a mouse that does not answer will do.
+        let slot = if keep {
+            known.find(id).ok_or(ApiError::DeviceUnknown)?.0
+        } else {
+            desk.awake(known, id)?
+        };
         let outcome = if keep {
             desk.keep_settings(known, slot)
         } else {
