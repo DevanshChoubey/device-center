@@ -61,6 +61,18 @@ impl Draft {
         self
     }
 
+    /// A chip that offers something else for a value another row shows, such as what it was before. None of its chips
+    /// is ever on, so nothing says so, and what became of a change is said by the row of the value. A refusal stays.
+    pub fn offer(&mut self) -> &mut Self {
+        if let Row::Choice(c) = &mut self.row {
+            c.notes.clear();
+            if !matches!(c.line, WriteLine::Refused(_)) {
+                (c.line, c.retry) = (WriteLine::None, None);
+            }
+        }
+        self
+    }
+
     /// The control cannot be used now, for this reason (`None`: it can). It stays drawn, off,
     /// with the reason under its title, as a [`sentence`].
     pub fn locked(&mut self, reason: Option<impl Into<String>>) -> &mut Self {

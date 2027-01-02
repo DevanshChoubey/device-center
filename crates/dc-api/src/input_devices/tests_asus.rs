@@ -44,6 +44,8 @@ struct State {
     refusal: Option<HidError>,
     changes: Vec<Vec<u8>>,
     store: Store,
+    /// A note that another program takes away while a button is written.
+    takes_away: Option<std::path::PathBuf>,
 }
 
 /// What it does when it is told to store.
@@ -76,6 +78,9 @@ impl State {
             _ if self.asleep => bytes("ff aa"),
             (_, [0x50, 0x03, ..]) if self.store == Store::Refuses => bytes("ff aa"),
             (_, [0x50 | 0x51, ..]) => {
+                if let (0x51, Some(note)) = (body[0], &self.takes_away) {
+                    let _ = std::fs::remove_file(note);
+                }
                 if is_not_the_save(body) {
                     self.changes.push(body[..6].to_vec());
                 }
@@ -626,4 +631,23 @@ fn a_note_that_another_program_took_away_does_not_come_back() {
         .note_unstored(id, 0, Some(&read), Some(&read))
         .unwrap();
     assert_eq!(backups.unstored(id, 0), None);
+}
+
+// The app can read the keys while `dcx` is part way through a put back, and drop what is not written yet from the note.
+#[test]
+fn what_was_written_is_noted_again_when_the_save_is_refused() {
+    let (rig, id, dir) = with_keys();
+    rig.to_back(id).unwrap();
+    rig.clock.advance(2_000);
+    let to = KeyChange::Mouse(MouseButton::Forward);
+    rig.service.set_key(id, KeyPosition(3), to).wait().unwrap();
+    rig.store(Store::Refuses);
+    rig.mouse.with(|m| m.takes_away = Some(note_of(&dir, id)));
+    rig.clock.advance(2_000);
+    let done = rig.service.restore_keys(id).wait();
+    assert_eq!(done, Ok(WriteOutcome::NotStored));
+    assert!(rig.says_not_stored());
+    let backups = backups::Backups::in_data_dir(dir.path());
+    let noted = backups.unstored(id, 0).map(|note| note.keys.len());
+    assert_eq!(noted, Some(2));
 }

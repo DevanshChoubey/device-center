@@ -1180,6 +1180,12 @@ fn edifier(r: &mut Readings, e: &EdifierReadings) {
     if !matches!(e.ldac, Reading::Unsupported { .. }) {
         r.value("ldac", &e.ldac);
     }
+    for one in &e.touch {
+        r.setting(
+            format!("touch_{}", one.gesture.name().replace('-', "_")),
+            &one.reading,
+        );
+    }
 }
 
 fn vivo(r: &mut Readings, v: &VivoReadings) {
@@ -1193,6 +1199,12 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
 }
 
 impl Json for crate::sennheiser::Codec {
+    fn json(&self) -> Value {
+        json!(self.name())
+    }
+}
+
+impl Json for crate::edifier::TouchAction {
     fn json(&self) -> Value {
         json!(self.name())
     }

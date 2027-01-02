@@ -50,9 +50,26 @@ KIT.brand({
       { title: "Noise control", rows: [{ type: "choice", key: "noise", title: "Noise control", value: "Adaptive",
         options: [["Adaptive"], ["Deep"], ["Comfort"], ["Wind"], ["Ambient"], ["Off"]] }] }],
       note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control. A change counts only when the earbuds confirm it." })
+  }, {
+    // A listed model that says what its taps and holds are: a row of chips for each. The words are dc-api's.
+    id: "edifier-touch", name: "Pocket Buds", model: "X5 Lite", brand: "Edifier", cls: "earbuds", tone: "#6fc3b2",
+    parts: [{ key: "l", label: "Left", pct: 71 }, { key: "r", label: "Right", pct: 68 }, { key: "c", label: "Case", pct: 90 }],
+    about: { firmware: "1.0.0" },
+    // After a change, what the tap did before is offered below it.
+    page: () => { const changed = !!fv("edifier-touch.tapbefore", ""); return { groups: [
+      { title: "Touch controls", rows: [
+        { type: "choice", key: "tapl", title: "Left earbud, double tap", value: changed ? "Previous track" : "Play or pause",
+          options: [["Monitor mode"], ["Play or pause"], ["Previous track"], ["Volume up"], ["Voice assistant"]] },
+        changed && { type: "choice", key: "tapl-before", title: "Left earbud, double tap, before the first change", value: "", offer: true,
+          options: [["Put back: Play or pause"]] },
+        { type: "choice", key: "tapr", title: "Right earbud, double tap", value: "Next track",
+          options: [["Monitor mode"], ["Play or pause"], ["Next track"], ["Volume down"], ["Voice assistant"]] }] }],
+      note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: touch controls. A change counts only when the earbuds confirm it." }; }
   }],
   scenes: {
     "edifier": ["Noise cancelling, model not known", { dev: "edifier" }],
+    "edifier-touch": ["Touch controls", { dev: "edifier-touch" }],
+    "edifier-touch-before": ["Touch controls after a change", { dev: "edifier-touch", f: { tapbefore: "1" } }],
     "edifier-wait": ["Mode waiting", { dev: "edifier", f: { noise: "nc>ambient" } }],
     "edifier-failed": ["Mode not confirmed", { dev: "edifier", f: { noise: "nc!ambient" } }],
     "edifier-nochannel": ["No control channel", { dev: "edifier", f: { "kit.model": "none", "noise.read": "none:No Edifier control channel found; reconnect the device to try again." } }],

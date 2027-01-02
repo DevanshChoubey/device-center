@@ -42,6 +42,16 @@ pub(in super::super) const LIFE_P2_MINI: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
+/// Life Note C: the app builds it with the classes it builds the Life P2 Mini with (`PairFree` 67877f47
+/// `data/soundcore/devices.json` `A3943`). No real one was recorded.
+pub(in super::super) const LIFE_NOTE_C: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::LifeNoteC,
+    name: "Life Note C",
+    upstream_name: "Soundcore Life Note C",
+    code: [0x39, 0x43],
+    ..LIFE_P2_MINI
+};
+
 /// Life Note 3S, read from the Soundcore 2.9.9 A3933 parser and `OpenSCQ30` a3945.
 pub(in super::super) const LIFE_NOTE_3S: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::LifeNote3s,

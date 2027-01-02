@@ -13,9 +13,7 @@ use dc_core::by_depth::ByDepth;
 use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::keys::Layout;
-use dc_protocol::input::keys::{
-    self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged, RawKey,
-};
+use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_protocol::input::macros::{self, MacroCopy, Use as MacroUse};
 use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_protocol::input::{Family, Model};
@@ -1518,6 +1516,22 @@ fn round_ended(id: DeviceId, profile: u8, backups: &Backups, profile_done: bool)
     }
 }
 
+/// What `dialog` is about to write, as it is noted, and the profile it writes it in.
+fn writing(requested: KeyRequest, dialog: &dyn KeyDialog) -> Option<(u8, backups::Unstored)> {
+    let (profile, whose, writes) = dialog.writing()?;
+    let at = if let KeyRequest::One(position, _) = requested {
+        Some(position.0)
+    } else {
+        None
+    };
+    let what = backups::Unstored {
+        whose: Some(whose),
+        keys: writes.to_vec(),
+        at,
+    };
+    Some((profile, what))
+}
+
 /// How a change ended whose keys do what was asked.
 fn done(outcome: &KeyOutcome) -> WriteOutcome {
     if matches!(outcome, KeyOutcome::NotStored(_)) {
@@ -2128,11 +2142,14 @@ impl Desk<'_> {
             });
         }
         self.shared.publish(known);
-        let mut unwritten = None;
+        let (mut written, mut unkept) = (None, None);
         let heard = self.talk_keys_noting(known, dialog, None, &mut |dialog| {
-            unwritten = known.note_writing(slot, requested, dialog, backups);
+            written = writing(requested, dialog);
+            if let Some((profile, what)) = &written {
+                unkept = known.note_written(slot, *profile, what, backups);
+            }
         });
-        if let Some((profile, what)) = unwritten {
+        if let Some((profile, what)) = unkept {
             known.unstored.insert((slot, profile), what);
         }
         note.sent = Some(note.sent.unwrap_or(0).saturating_add(heard.changes));
@@ -2161,7 +2178,7 @@ impl Desk<'_> {
             round_ended(id, reading.map.profile, backups, profile_done);
         }
         let mut result = self.changed(known, slot, requested, &heard, backups);
-        known.stored_or_not(slot, &heard.outcome, backups);
+        known.stored_or_not(slot, &heard.outcome, written, backups);
         // Nothing was sent for a note that says only that nobody knows: that is not called done.
         let not_known = known
             .keys(slot)
@@ -2341,46 +2358,49 @@ impl Known {
         }
     }
 
-    /// Notes what is about to be written, before it is sent: a device that keeps it only once it is told to can be gone
-    /// before it is. What was noted of other values stays until a reading shows which of them it has.
-    fn note_writing(
+    /// Notes what is about to be written, or was: a device that keeps it only once it is told to can be gone before it
+    /// is. What was noted of other values stays until a reading shows which of them it has. One that the disk does not
+    /// take is handed back.
+    fn note_written(
         &self,
         slot: u8,
-        requested: KeyRequest,
-        dialog: &dyn KeyDialog,
+        profile: u8,
+        written: &backups::Unstored,
         backups: &Backups,
     ) -> Option<(u8, backups::Unstored)> {
-        let (profile, whose, writes) = dialog.writing()?;
         let old = self.unstored(slot, profile, backups);
-        let mut keys = old
-            .filter(|o| o.whose == Some(whose))
-            .map_or_else(Vec::new, |o| o.keys);
-        let new: Vec<RawKey> = writes
-            .iter()
-            .filter(|k| !keys.contains(k))
-            .copied()
-            .collect();
-        keys.extend(new);
-        let at = if let KeyRequest::One(position, _) = requested {
-            Some(position.0)
-        } else {
-            None
-        };
-        let what = backups::Unstored {
-            whose: Some(whose),
-            keys,
-            at,
-        };
+        let mut what = written.clone();
+        if let Some(old) = old.filter(|o| o.whose == written.whose) {
+            let new = what.keys.into_iter().filter(|k| !old.keys.contains(k));
+            what.keys = old.keys.iter().copied().chain(new).collect();
+        }
         let left = self.keep_note(slot, profile, Some(what), None, backups);
         left.map(|what| (profile, what))
     }
 
-    /// Takes in how storing ended. Only an answer to the command to store takes a note away.
-    fn stored_or_not(&mut self, slot: u8, outcome: &KeyOutcome, backups: &Backups) {
+    /// Takes in how storing ended. Only an answer to the command to store takes a note away. Otherwise what was written
+    /// is noted again: another program that read the buttons part way through may have dropped what was not written yet.
+    fn stored_or_not(
+        &mut self,
+        slot: u8,
+        outcome: &KeyOutcome,
+        written: Option<(u8, backups::Unstored)>,
+        backups: &Backups,
+    ) {
         if let KeyOutcome::Confirmed(reading) = outcome {
             let profile = reading.map.profile;
             self.unstored.remove(&(slot, profile));
             let _ = self.keep_note(slot, profile, None, None, backups);
+        } else if let Some((profile, mut written)) = written {
+            // Where it was read at the end, only what it has was really written.
+            if let KeyOutcome::NotStored(reading) | KeyOutcome::Differs(reading, _) = outcome {
+                written.keys.retain(|k| reading.raw_keys().contains(k));
+            }
+            if !written.keys.is_empty()
+                && let Some((profile, what)) = self.note_written(slot, profile, &written, backups)
+            {
+                self.unstored.insert((slot, profile), what);
+            }
         }
         self.warn_unstored(slot, backups);
     }

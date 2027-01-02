@@ -127,6 +127,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.sound_mode)
                         || waiting(&e.equalizer)
                         || waiting(&e.ldac)
+                        || e.touch.iter().any(|t| waiting(&t.reading))
                 })
                 && vivo_settled(s)
                 && !s
@@ -508,7 +509,10 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
         || s.edifier.as_ref().is_some_and(|e| {
-            pending(&e.noise_control) || pending(&e.sound_mode) || pending(&e.equalizer)
+            pending(&e.noise_control)
+                || pending(&e.sound_mode)
+                || pending(&e.equalizer)
+                || e.touch.iter().any(|t| pending(&t.reading))
         })
         || jbl_pending(s)
         || vivo_pending(s)

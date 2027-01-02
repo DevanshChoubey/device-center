@@ -15,3 +15,4 @@ pub mod menus;
 pub mod messages;
 pub mod models;
 pub mod scrub;
+pub mod touch;

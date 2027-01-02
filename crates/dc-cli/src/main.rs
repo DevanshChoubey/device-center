@@ -642,11 +642,17 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
             if let Some(note) = xiaomi_strength_note(&s, setting) {
                 say(&note)?;
             }
+            if let Some(note) = dc_api::huawei::strength_note_after(&s, setting) {
+                say(note)?;
+            }
             Ok(0)
         }
         Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             let now = app.device(s.id).unwrap_or(s);
             say(&not_confirmed(&now, setting))?;
+            if let Some(note) = dc_api::huawei::strength_note_after(&now, setting) {
+                say(note)?;
+            }
             if let Some(note) = dc_api::huawei::worn_only_note(&now) {
                 say(note)?;
             }

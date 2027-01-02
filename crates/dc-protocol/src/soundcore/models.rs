@@ -123,6 +123,12 @@ pub enum SoundcoreModelId {
     R50iVi,
     /// Soundcore P30i and R50i NC, which share a code (A3959).
     P30i,
+    /// Soundcore A30i (A3958), which the maker's app builds as the P30i.
+    A30i,
+    /// Soundcore Life Note C (A3943), which the maker's app builds as the Life P2 Mini.
+    LifeNoteC,
+    /// Soundcore Life Q20+ (A3045), which the maker's app builds as the Life Q30.
+    LifeQ20Plus,
     /// Soundcore Liberty 4 (A3953).
     Liberty4,
     /// Soundcore Liberty 4 Pro (A3954).
@@ -697,7 +703,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 42] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 45] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -784,6 +790,9 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 42] = [
     rows::P31I,
     rows::R60I_NC,
     rows::SLEEP_A30,
+    rows::A30I,
+    rows::LIFE_NOTE_C,
+    rows::LIFE_Q20_PLUS,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.
@@ -810,7 +819,12 @@ const OTHER_SERVICES: [(SoundcoreModelId, [u8; 2]); 3] = [
 
 /// Rows whose service no source names: the one the scheme of the others would give does not recognise them
 /// ([`maybe_soundcore`] finds them by their name).
-const NO_SERVICE_NAMED: [SoundcoreModelId; 1] = [SoundcoreModelId::R50iVi];
+const NO_SERVICE_NAMED: [SoundcoreModelId; 4] = [
+    SoundcoreModelId::R50iVi,
+    SoundcoreModelId::A30i,
+    SoundcoreModelId::LifeNoteC,
+    SoundcoreModelId::LifeQ20Plus,
+];
 
 impl SoundcoreModel {
     /// Every vendor service that names this model, the one of its code first.
@@ -918,9 +932,15 @@ pub fn asked_before_fast_pair(name: Option<&str>) -> bool {
 
 /// The Bluetooth names of models that a source reaches on the standard serial port, without a vendor service, or whose service no
 /// source names (`docs/soundcore-id-audit.md`). Only models whose state names them (`StateLayout::code_in_serial`).
-const NAMED_ON_SERIAL_PORT: [ByName; 5] = [
+const NAMED_ON_SERIAL_PORT: [ByName; 9] = [
     // OpenSCQ30 tools/soundcore-device-faker/devices/a3028.toml:1-3, b9d2bab; PairFree docs/soundcore/VIRTUAL_TESTING.md:14, 0ebba78
     serial_port_only("Soundcore Life Q30", SoundcoreModelId::LifeQ30),
+    // PairFree data/soundcore/devices.json `A3958`, `A3943` and `A3045`, 67877f47: the names of the maker's app. No source
+    // names their service
+    serial_port_only("soundcore A30i", SoundcoreModelId::A30i),
+    serial_port_only("soundcore Life Note C", SoundcoreModelId::LifeNoteC),
+    serial_port_only("Soundcore Life Q20+", SoundcoreModelId::LifeQ20Plus),
+    serial_port_only("soundcore Life Q20+ SE", SoundcoreModelId::LifeQ20Plus),
     // a user's report: PairFree data/soundcore/reports/A3029_03.50.txt, 0ebba78
     serial_port_only("Soundcore Tune", SoundcoreModelId::LifeTune),
     // an R50i whose computer lists no vendor service: PairFree docs/soundcore/PROTOCOL.md:33-37 and data/soundcore/devices.json
@@ -980,6 +1000,8 @@ pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
 #[cfg(test)]
 mod d_series_tests;
 
+#[cfg(test)]
+mod app_rows_tests;
 #[cfg(test)]
 mod named_tests;
 

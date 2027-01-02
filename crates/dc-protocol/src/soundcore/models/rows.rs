@@ -32,18 +32,19 @@ mod sport;
 
 pub(super) use d_series::{P31I, R60I_NC, SLEEP_A30};
 pub(super) use headphones::{
-    LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, Q11I, Q20I, SPACE_2, SPACE_ONE,
-    SPACE_ONE_PRO, SPACE_Q45, VORTEX,
+    LIFE_2_NEO, LIFE_Q20_PLUS, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, Q11I, Q20I, SPACE_2,
+    SPACE_ONE, SPACE_ONE_PRO, SPACE_Q45, VORTEX,
 };
 pub(super) use liberty::{
     LIBERTY_2_PRO, LIBERTY_2_PRO_PLUS, LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5,
     LIBERTY_AIR_2_PRO,
 };
 pub(super) use life::{
-    LIFE_A2_NC, LIFE_DOT_2_NC, LIFE_DOT_2S, LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_P2_MINI, LIFE_P3,
+    LIFE_A2_NC, LIFE_DOT_2_NC, LIFE_DOT_2S, LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_NOTE_C, LIFE_P2_MINI,
+    LIFE_P3,
 };
 pub(super) use open_ear::{AEROCLIP, C30I, C50I, V20I};
-pub(super) use p_series::{A20I, P20I, P30I, P40I, R50I_VI};
+pub(super) use p_series::{A20I, A30I, P20I, P30I, P40I, R50I_VI};
 pub(super) use space::SPACE_A40;
 pub(super) use sport::SPORT_X20;
 
