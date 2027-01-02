@@ -416,22 +416,6 @@ pub enum KeyRequest {
 }
 
 impl KeyRequest {
-    /// The one key that it changes what it does, if it is of one.
-    fn key(self) -> Option<KeyPosition> {
-        match self {
-            Self::One(position, _) | Self::Job(position, _) => Some(position),
-            Self::Depth(..)
-            | Self::Depths(..)
-            | Self::Profile(_)
-            | Self::Deeper(..)
-            | Self::Macro(_)
-            | Self::Ready(_)
-            | Self::Unready
-            | Self::PutAllBack
-            | Self::Keep => None,
-        }
-    }
-
     fn makes_copy(self) -> bool {
         match self {
             Self::One(_, KeyChange::Original)
@@ -710,7 +694,9 @@ impl InputSnapshot {
             more: MoreKeys {
                 // What the copy on disk says.
                 no_keys_in_copy: backup.is_some_and(|b| b.has_no_keys_of(reading)),
-                unfinished: backup.and_then(KeyBackup::unfinished),
+                unfinished: backup
+                    .and_then(|b| KeySet::of(b.unfinished().iter().copied()))
+                    .unwrap_or_default(),
                 ..reading.more
             },
             media_not_tried: reading.media_not_tried,
@@ -940,6 +926,55 @@ impl InputKeys {
                 "Only actuation depth can be changed for this profile.",
             )),
         }
+    }
+
+    /// The keys whose entries a change of what keys do writes to.
+    fn touched(&self, requested: KeyRequest) -> Vec<KeyPosition> {
+        let partner = |at: KeyPosition| {
+            let mut depths = self.depths.iter();
+            let depth = depths.find(|d| d.position == at);
+            depth.and_then(|d| d.job).and_then(KeyJob::partner)
+        };
+        let half = || self.more.half.iter().flatten().copied();
+        let mut keys = match requested {
+            KeyRequest::One(at, _) | KeyRequest::Job(at, _) => {
+                let mut keys = vec![at];
+                keys.extend(partner(at));
+                if let KeyRequest::Job(_, JobChange::Use(job)) = requested {
+                    keys.extend(job.partner());
+                }
+                // Undoing half of a pair reaches the other half.
+                if half().any(|h| h == at) {
+                    keys.extend(half());
+                }
+                keys
+            }
+            KeyRequest::PutAllBack => {
+                let mut keys: Vec<KeyPosition> = self.changed.iter().map(|b| b.position).collect();
+                keys.extend(self.changed_jobs.iter().map(|(at, _)| *at));
+                keys.extend(half());
+                keys
+            }
+            KeyRequest::Depth(..)
+            | KeyRequest::Depths(..)
+            | KeyRequest::Profile(_)
+            | KeyRequest::Deeper(..)
+            | KeyRequest::Macro(_)
+            | KeyRequest::Ready(_)
+            | KeyRequest::Unready
+            | KeyRequest::Keep => Vec::new(),
+        };
+        keys.sort_unstable_by_key(|key| key.0);
+        keys.dedup();
+        keys
+    }
+
+    /// Whether a key that was noted is whole after a confirmed change of `touched`: it was one of them, or it is as at first.
+    fn is_whole_again(&self, key: KeyPosition, touched: &[KeyPosition]) -> bool {
+        let half = self.more.half.contains(&Some(key));
+        let changed = self.changed.iter().any(|b| b.position == key)
+            || self.changed_jobs.iter().any(|(at, _)| *at == key);
+        !half && (touched.contains(&key) || !changed)
     }
 
     /// Whether `requested` can be asked for, by what is known.
@@ -1429,6 +1464,21 @@ fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: D
     copy.complete(reading, &others)
 }
 
+/// Notes in the copy, before anything goes out, every key that a change touches, so that it is known after a start, too. Returns those
+/// that were noted already, and those of this change.
+fn note_before(
+    keys: Option<&mut InputKeys>,
+    copy: &mut KeyBackup,
+    requested: KeyRequest,
+) -> (Vec<KeyPosition>, Vec<KeyPosition>) {
+    let was_open = copy.unfinished().to_vec();
+    let touched = keys.map_or_default(|keys| keys.touched(requested));
+    let mut open = was_open.clone();
+    open.extend(touched.iter().filter(|key| !was_open.contains(key)));
+    copy.set_unfinished(open);
+    (was_open, touched)
+}
+
 /// Notes in the copy that the last change of several keys is over. When that cannot be written the next one stores once more, which
 /// does no harm.
 fn round_ended(id: DeviceId, profile: u8, backups: &Backups, profile_done: bool) {
@@ -1833,14 +1883,14 @@ impl Desk<'_> {
     ) -> Result<(), ApiError> {
         let reading = self.read_keys(known, slot, Some(backups), None)?;
         let profile = reading.map.profile;
-        let mut renewed = false;
+        let mut old = None;
         if let Some(kept) = backups.load(id, profile).map_err(not_kept)? {
             // One that no key can be changed against is the only one that makes way for a new one.
             if !matches!(choice, KeyCopyChoice::New) || !kept.backup.has_no_keys_of(&reading) {
                 return Err(refused(HAS_COPY));
             }
             backups.set_aside(id, profile).map_err(not_kept)?;
-            renewed = true;
+            old = Some(kept.backup);
         }
         match choice {
             KeyCopyChoice::New => {
@@ -1854,6 +1904,14 @@ impl Desk<'_> {
                 known.has_copy(slot);
                 known.no_original(slot, &kept.backup);
             }
+        }
+        // How far the keys were pressed at first is only in the old copy: the new one takes that over.
+        let renewed = old.is_some();
+        if let Some(old) = old
+            && let Some(mut new) = backups.load(id, profile).map_err(not_kept)?
+            && new.backup.take_profile_of(&old)
+        {
+            backups.update(id, &new).map_err(not_kept)?;
         }
         // Recompute the original override state for the chosen copy immediately.
         if renewed
@@ -1902,12 +1960,7 @@ impl Desk<'_> {
         let shown = wooting::shown(known, slot, requested)?;
         let mut kept = self.backup(known, slot, id, backups, requested.makes_copy())?;
         let was_cut_off = kept.backup.is_cut_off();
-        let was_open = kept.backup.unfinished();
-        // Noted on the disk before anything goes out, so that it is known after a start, too.
-        let key = requested.key();
-        if was_open.is_none() {
-            kept.backup.set_unfinished(key);
-        }
+        let (was_open, touched) = note_before(known.keys(slot), &mut kept.backup, requested);
         let (model, now) = (known.interface.model, self.clock.now());
         if model.family == Family::Via {
             let depth = matches!(requested, KeyRequest::Depth(..) | KeyRequest::Depths(..));
@@ -1944,12 +1997,19 @@ impl Desk<'_> {
         if note.sent == Some(0) && !was_cut_off {
             round_ended(id, kept.backup.profile(), backups, true);
         }
-        // Over: confirmed for the key that was open, or nothing of this change went out.
-        let put_right = end == Ok(WriteOutcome::Confirmed)
-            && (requested == KeyRequest::PutAllBack || key == was_open.or(key));
-        if put_right || (note.sent == Some(0) && was_open.is_none()) {
-            self.unfinished_is_over(known, slot, id, kept.backup.profile(), backups);
-        }
+        let sent = note.sent.unwrap_or(0) > 0;
+        let confirmed = end == Ok(WriteOutcome::Confirmed);
+        let profile = kept.backup.profile();
+        self.note_unfinished(known, slot, (id, profile), backups, |keys, open| {
+            if !sent {
+                // Nothing of this change went out.
+                open.retain(|key| was_open.contains(key));
+            }
+            if confirmed {
+                // Read back whole: what this change was of, and what is as it was at first.
+                open.retain(|key| !keys.is_whole_again(*key, &touched));
+            }
+        });
         if requested == KeyRequest::PutAllBack
             && let Some(snapshot) = known.snapshots.get_mut(&slot)
         {
@@ -1959,26 +2019,30 @@ impl Desk<'_> {
         end
     }
 
-    /// Notes that no key of this profile is left open.
-    fn unfinished_is_over(
+    /// Takes out of the noted keys of a profile those that `update` says are whole, and shows what is left at once.
+    fn note_unfinished(
         &self,
         known: &mut Known,
         slot: u8,
-        id: DeviceId,
-        profile: u8,
+        (id, profile): (DeviceId, u8),
         backups: &Backups,
+        update: impl FnOnce(&InputKeys, &mut Vec<KeyPosition>),
     ) {
-        if let Ok(Some(mut kept)) = backups.load(id, profile)
-            && kept.backup.unfinished().is_some()
-        {
-            kept.backup.set_unfinished(None);
+        let Ok(Some(mut kept)) = backups.load(id, profile) else {
+            return;
+        };
+        let Some(keys) = known.keys(slot) else {
+            return;
+        };
+        let mut open = kept.backup.unfinished().to_vec();
+        let before = open.clone();
+        update(keys, &mut open);
+        keys.more.unfinished = KeySet::of(open.iter().copied()).unwrap_or_default();
+        if open != before {
+            kept.backup.set_unfinished(open);
             if let Err(failure) = backups.update(id, &kept) {
                 let _ = not_kept(failure);
-                return;
             }
-        }
-        if let Some(keys) = known.keys(slot) {
-            keys.more.unfinished = None;
         }
         self.shared.publish(known);
     }

@@ -39,7 +39,7 @@ impl From<u8> for KeyPosition {
 }
 
 /// Some keys of one keyboard, for a change of all of them at once. In the order of their places, whatever order they were added in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct KeySet([u64; 4]);
 
 impl KeySet {
@@ -116,8 +116,8 @@ pub struct MoreKeys {
     pub keys_for: KeysFor,
     /// The saved copy does not say which keys it is of, so no key is changed against it until a new one is made.
     pub no_keys_in_copy: bool,
-    /// A key whose last change the keyboard did not confirm.
-    pub unfinished: Option<KeyPosition>,
+    /// The keys of changes that the keyboard did not confirm and that are not known to be whole since.
+    pub unfinished: KeySet,
 }
 
 /// The computer a keymap is for, on a keyboard that has one for each.

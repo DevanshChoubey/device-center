@@ -351,8 +351,12 @@ impl Colours {
             },
             Step::Write(index) => {
                 let asked_which = matches!(self.writes.get(index), Some(Ask::Active));
-                if asked_which && let Some(now) = message.first().filter(|now| **now != self.slot) {
-                    // The profile in use is loaded again, which drops what was written into its working memory; nothing is stored.
+                // Nothing is stored unless it says that the profile is still the one whose colours were written.
+                if asked_which && message.first() != Some(&self.slot) {
+                    let Some(now) = message.first() else {
+                        return self.fail(ReadError::NotReported);
+                    };
+                    // The profile in use is loaded again, which drops what was written into its working memory.
                     self.switched = true;
                     self.writes.truncate(index.saturating_add(1));
                     self.writes.push(Ask::Reload(*now));

@@ -53,8 +53,9 @@ struct Keyboard {
     ram: Light,
     /// What all keys have: field 5 is Tachyon mode.
     tachyon: bool,
-    /// Another profile is chosen on the keyboard while the colours are written.
-    switches: bool,
+    /// What it answers which profile is in use with, once the colours were written: another one was chosen on the keyboard, or
+    /// nothing comes.
+    then_says: Option<Vec<u8>>,
     profile: u8,
     deaf: bool,
     live_at: usize,
@@ -75,7 +76,7 @@ impl Keyboard {
             stored: light.clone(),
             ram: light,
             tachyon: false,
-            switches: false,
+            then_says: None,
             profile: 0,
             deaf: false,
             live_at: usize::MAX,
@@ -100,7 +101,10 @@ impl Keyboard {
             let command = sent[3];
             let body = match command {
                 0x01 => vec![2, 14, 1],
-                0x0B => vec![self.profile],
+                0x0B => match &self.then_says {
+                    Some(said) if self.ram != self.stored => said.clone(),
+                    Some(_) | None => vec![self.profile],
+                },
                 0x27 => message(&[Field::number(5, u8::from(self.tachyon))]),
                 0x30 => message(
                     &codes_of()
@@ -130,12 +134,7 @@ impl Keyboard {
         match sent[3] {
             0x16 => self.ram.core = body,
             0x0E => self.ram.first = page(&body).unwrap(),
-            0x0F => {
-                self.ram.second = page(&body).unwrap();
-                if self.switches {
-                    self.profile = 1;
-                }
-            }
+            0x0F => self.ram.second = page(&body).unwrap(),
             other => panic!("{other:02X}"),
         }
     }
@@ -322,10 +321,19 @@ fn a_reading_says_how_bright_tachyon_mode_lets_it_be() {
 #[test]
 fn nothing_is_stored_when_the_profile_is_switched_while_the_colours_are_written() {
     let mut keyboard = Keyboard::new();
-    keyboard.switches = true;
+    keyboard.then_says = Some(vec![1]);
     let end = keyboard.wish(Wish::Paint(vec![(W, RED)], None));
     assert!(matches!(end, End::NotConfirmed(_)), "{end:?}");
     // Nothing is stored, and the profile in use is loaded again, without what was written into it.
     assert_eq!(keyboard.changes(), [0x16, 0x0E, 0x0F, 0x26]);
     assert_eq!(keyboard.sent.iter().find(|s| s[3] == 0x26).unwrap()[4], 1);
+}
+
+#[test]
+fn nothing_is_stored_when_it_does_not_say_which_profile_is_in_use() {
+    let mut keyboard = Keyboard::new();
+    keyboard.then_says = Some(Vec::new());
+    let end = keyboard.wish(Wish::Paint(vec![(W, RED)], None));
+    assert!(matches!(end, End::NotConfirmed(_)), "{end:?}");
+    assert_eq!(keyboard.changes(), [0x16, 0x0E, 0x0F]);
 }
