@@ -219,3 +219,22 @@ fn a_time_that_is_no_time_is_not_shown_and_one_of_another_program_stays_a_choice
     assert_eq!(value(&settings, InputField::SleepAfter), Some(now.clone()));
     assert!(settings.offers.iter().any(|o| o.takes(&now)));
 }
+
+/// A mouse with Realtek's chip does not tell which profile is in use. What is read and changed is the first one, that is said, and
+/// no stage passes as the one in use.
+#[test]
+fn a_realtek_mouse_shows_and_changes_its_first_profile_and_says_so() {
+    let mut mouse = Mouse::vt9();
+    let settings = mouse.read(0x1205);
+    assert!(settings.stage_by_button);
+    let words = crate::input::settings::left_out(model(0x1205)).unwrap();
+    assert!(
+        words.starts_with("These are the settings of the first profile."),
+        "{words}"
+    );
+    assert_eq!(crate::input::settings::left_out(model(0x1422)), None);
+    // Another stage is not chosen from here.
+    let other = stages(&[400, 800, 1200], 2);
+    assert!(settings.moves_stage(&other));
+    assert!(!Mouse::vt2().read(0x1422).stage_by_button);
+}

@@ -93,6 +93,16 @@ pub fn read(model: &'static Model) -> Option<Box<dyn Dialog>> {
     talk(model, None)
 }
 
+/// Whether only the first profile of `model` is read and changed, and the mouse does not tell which one is in use: those with
+/// Realtek's chip. The one way a source gives to ask is a command that is never sent.
+#[must_use]
+pub fn first_profile_only(model: &Model) -> bool {
+    line_of(model) == Line::Lossy
+}
+
+/// What the page and `dcx` say of such a mouse: the words of the mock, scene `in-mouse-first-profile`.
+pub const FIRST_PROFILE: &str = "These are the settings of the first profile. This mouse does not tell which profile is in use, so if another one is, nothing changes until you switch back.";
+
 /// Changes one setting. The dialog reads it again first, and writes only what the mouse then still takes.
 #[must_use]
 pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Dialog>> {
@@ -164,6 +174,16 @@ impl Talk {
     }
 
     fn read_everything(&mut self) {
+        let Some(said) = self.said() else {
+            return self.stop(End::Strange);
+        };
+        // On a mouse that does not tell which stage is in use, what was asked says nothing about it: it stays as it is.
+        if first_profile_only(self.model)
+            && let Some(InputSetting::DpiStages(now)) = said.value(InputField::DpiStages)
+            && let Some(InputSetting::DpiStages(wanted)) = &mut self.wanted
+        {
+            wanted.active = now.active;
+        }
         let Some(said) = self.said() else {
             return self.stop(End::Strange);
         };
@@ -419,7 +439,8 @@ impl Said<'_> {
                 all.push((list, whole));
             }
         }
-        if wanted.active != now.active {
+        // Never on the mice with Realtek's chip: see `first_profile_only`.
+        if wanted.active != now.active && self.mouse.line != Line::Lossy {
             all.extend(self.block(STAGE, 0, wanted.active)?);
         }
         Some(all)
@@ -427,6 +448,13 @@ impl Said<'_> {
 }
 
 impl Dialog for Talk {
+    fn taken_as(&self) -> Option<InputSetting> {
+        let stages = matches!(self.wanted, Some(InputSetting::DpiStages(_)));
+        self.wanted
+            .clone()
+            .filter(|_| stages && first_profile_only(self.model))
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         if let Some(wait) = self.rest.take() {
             return Some(resting(wait));
@@ -488,6 +516,8 @@ impl Dialog for Talk {
             values: offers.iter().map(|o| (o.field, value(o.field))).collect(),
             not_tried: offers.iter().filter(new).map(|o| o.field).collect(),
             offers,
+            // Which stage is in use is not known of the first profile alone, and none is chosen from here.
+            stage_by_button: first_profile_only(self.model),
             ..none
         }
     }

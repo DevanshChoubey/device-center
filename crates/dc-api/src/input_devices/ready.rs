@@ -519,7 +519,7 @@ impl Desk<'_> {
                 let model = known.interface.model;
                 keys::change_depths(model, backup, &keys, change, self.clock.now())
             };
-            if self.one_change(known, place, make, note)? == WriteOutcome::NotConfirmed {
+            if self.one_change(known, place, make, note)? != WriteOutcome::Confirmed {
                 break;
             }
         }
@@ -578,7 +578,7 @@ impl Desk<'_> {
                 let (model, now) = (known.interface.model, self.clock.now());
                 keys::depths_as_before(model, backup, &part.all, &part.positions(), now)
             };
-            if self.one_change(known, place, make, note)? == WriteOutcome::NotConfirmed {
+            if self.one_change(known, place, make, note)? != WriteOutcome::Confirmed {
                 return Ok(WriteOutcome::NotConfirmed);
             }
         }

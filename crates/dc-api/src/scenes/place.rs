@@ -27,6 +27,8 @@ pub struct Place {
     pub away: Option<&'static str>,
     /// What it says now that a scene can hold.
     pub found: Vec<Found>,
+    /// Whether it does not tell which DPI stage is in use, so that none is chosen on it.
+    pub stage_unknown: bool,
     /// The person's own choices for its keys.
     pub keys: Vec<Found>,
     /// What its keys are called.
@@ -70,6 +72,7 @@ fn of_bluetooth(s: &DeviceSnapshot) -> Place {
             .unwrap_or_else(|| "Unnamed device".to_owned()),
         away,
         found: of_device(s),
+        stage_unknown: false,
         keys: Vec::new(),
         key_names: BTreeMap::new(),
     }
@@ -93,6 +96,7 @@ fn from_headset(s: &HeadsetSnapshot) -> Place {
             HeadsetState::Failed(_) => Some("could not be read"),
         },
         found: of_headset(s),
+        stage_unknown: false,
         keys: Vec::new(),
         key_names: BTreeMap::new(),
     }
@@ -119,6 +123,7 @@ fn from_input(s: &InputSnapshot) -> Place {
             InputState::Failed(_) => Some("could not be read"),
         },
         found: of_input(s),
+        stage_unknown: s.settings.as_ref().is_some_and(|x| x.stage_unknown),
         keys: keys_of(s),
         key_names: offers.map(|o| (o.position, o.name.clone())).collect(),
     }

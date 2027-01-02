@@ -230,7 +230,7 @@ fn line_of(view: &ExtraView, state: ExtraState<'_>) -> (WriteLine, Option<ExtraA
     }
     match state.ended.filter(|(ask, _)| ours(ask)) {
         None | Some((_, Ok(WriteOutcome::Confirmed))) => (WriteLine::None, None),
-        Some((ask, Ok(WriteOutcome::NotConfirmed))) => {
+        Some((ask, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed))) => {
             let still = view.value.as_ref().map_or_else(
                 |_| "What it has now is not known.".to_owned(),
                 |now| format!("It is still {}.", words(&view.takes, *now)),

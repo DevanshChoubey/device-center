@@ -7,6 +7,8 @@ use dc_core::{LinkState, Percent, Timestamp};
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
+use dc_core::input_keys::{KeyChange, KeyPosition, MouseButton};
+
 use super::*;
 use crate::peripherals::Charge;
 
@@ -41,16 +43,36 @@ struct State {
     /// What opening it says: a refusal on Linux without the helper program.
     refusal: Option<HidError>,
     changes: Vec<Vec<u8>>,
+    store: Store,
+}
+
+/// What it does when it is told to store.
+#[derive(Default, PartialEq, Eq)]
+enum Store {
+    #[default]
+    Does,
+    Refuses,
+    /// It says nothing to it.
+    Silent,
 }
 
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         let (number, body) = (frame[0], &frame[1..]);
+        if body.starts_with(&[0x50, 0x03]) {
+            self.changes.push(body[..6].to_vec());
+            if self.store == Store::Silent {
+                return Vec::new();
+            }
+        }
         let mut said = match (number, body) {
             (1, _) => bytes(&self.paired),
             _ if self.asleep => bytes("ff aa"),
+            (_, [0x50, 0x03, ..]) if self.store == Store::Refuses => bytes("ff aa"),
             (_, [0x50 | 0x51, ..]) => {
-                self.changes.push(body[..6].to_vec());
+                if is_not_the_save(body) {
+                    self.changes.push(body[..6].to_vec());
+                }
                 if !self.forgetful {
                     self.keep(body);
                 }
@@ -70,11 +92,23 @@ impl State {
     fn keep(&mut self, a: &[u8]) {
         let sensor = self.says.get_mut(&[0x12, 4, 0][..]).unwrap();
         match a[..3] {
+            // `51 21 00 00 <button> 01 <code> <kind>`, for the buttons of `KEYS`.
+            [0x51, 0x21, _] => {
+                let codes = [0xF0, 0xF1, 0xF2, 0xE4, 0xE5, 0xE6, 0xE8, 0xE9];
+                let slot = codes.iter().position(|c| *c == a[4]).unwrap();
+                let map = self.says.get_mut(&[0x12, 5, 0][..]).unwrap();
+                map[slot.saturating_mul(2).saturating_add(4)..][..2].copy_from_slice(&a[6..8]);
+            }
             [0x51, 0x31, 4] => sensor[12] = sensor[12] & 0xF8 | a[4],
             [0x51, 0x31, 0] => sensor[4..6].copy_from_slice(&a[4..6]),
             _ => {}
         }
     }
+}
+
+/// Every change but the command to store, which is noted whatever becomes of it.
+fn is_not_the_save(body: &[u8]) -> bool {
+    !body.starts_with(&[0x50, 0x03])
 }
 
 #[derive(Clone)]
@@ -304,4 +338,87 @@ fn a_stage_that_only_the_button_chooses_is_refused_with_that_reason() {
     assert!(reason.contains("button on this mouse"), "{reason}");
     assert_eq!(rig.mouse.with(|m| m.changes.len()), 0);
     assert_eq!(rig.set(stages(900, 0)), Ok(WriteOutcome::Confirmed));
+}
+
+/// The buttons of a Keris II Origin, as `protocol.json` 235 has them.
+const KEYS: &str = "12 05 00 00 f0 01 f1 01 f2 01 e4 01 e5 01 e6 01 e8 01 e9 01";
+
+fn with_keys() -> (Rig, DeviceId, tempfile::TempDir) {
+    let mut says = SAYS.to_vec();
+    says.push(KEYS);
+    let rig = rig(Mouse::new(0x1ACE, PAIRED, &says));
+    let dir = tempfile::tempdir().unwrap();
+    rig.service.keep_backups_in(dir.path());
+    let id = rig.one().peripheral.id;
+    rig.service.read_keys(id).wait().unwrap();
+    (rig, id, dir)
+}
+
+impl Rig {
+    fn store(&self, store: Store) {
+        self.mouse.with(|m| m.store = store);
+    }
+
+    /// The back button as the third one: what is asked in these tests.
+    fn to_back(&self, id: DeviceId) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        let to = KeyChange::Mouse(MouseButton::Back);
+        self.service.set_key(id, KeyPosition(2), to).wait()
+    }
+
+    fn says_not_stored(&self) -> bool {
+        let keys = self.one().keys.unwrap();
+        matches!(keys.change, Some(KeyWrite::NotStored { .. }))
+    }
+
+    /// The changes sent since the last time this was asked.
+    fn sent(&self) -> Vec<Vec<u8>> {
+        self.mouse.with(|m| std::mem::take(&mut m.changes))
+    }
+}
+
+#[test]
+fn a_button_that_was_changed_and_not_stored_is_told_as_that() {
+    for store in [Store::Refuses, Store::Silent] {
+        let (rig, id, _dir) = with_keys();
+        rig.store(store);
+        let done = rig.to_back(id);
+        assert_eq!(done, Ok(WriteOutcome::NotStored));
+        assert!(rig.says_not_stored());
+        let json = super::json::outcome(&rig.one(), WriteOutcome::NotStored);
+        assert!(json.contains(r#""outcome":"not-stored""#), "{json}");
+    }
+}
+
+#[test]
+fn asking_again_stores_again_and_the_warning_goes_only_with_an_answer() {
+    let save = bytes("50 03 00 00 00 00");
+    let (rig, id, _dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    rig.sent();
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(rig.sent(), std::slice::from_ref(&save));
+    // What is refused in between takes nothing back.
+    let left = rig.service.set_key(id, KeyPosition(0), KeyChange::Off);
+    assert!(left.wait().is_err());
+    assert!(rig.says_not_stored());
+    rig.store(Store::Does);
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), std::slice::from_ref(&save));
+    assert!(!rig.says_not_stored());
+    // Once stored, nothing is sent for what it does already.
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn putting_back_says_when_it_was_not_stored() {
+    let (rig, id, _dir) = with_keys();
+    rig.to_back(id).unwrap();
+    rig.store(Store::Refuses);
+    rig.clock.advance(2_000);
+    let done = rig.service.restore_keys(id).wait();
+    assert_eq!(done, Ok(WriteOutcome::NotStored));
+    assert!(rig.says_not_stored());
 }

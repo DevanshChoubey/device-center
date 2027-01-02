@@ -76,7 +76,7 @@ pub use key_colours::{
     key_colour_shown, key_lights_seen,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
-pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
+pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, NOT_STORED, OlderCopy};
 pub(crate) use list::same_device;
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
 pub use macro_copies::MacroId;
@@ -261,6 +261,9 @@ pub struct InputSettings {
     pub light_traits: LightTraits,
     /// What its sister has and is neither asked nor shown here, as a sentence.
     pub left_out: Option<&'static str>,
+    /// Which stage the device uses now is not known: what is read is its first profile, and another may be in use. No stage is
+    /// marked as the one in use then, and none is chosen.
+    pub stage_unknown: bool,
 }
 
 /// Why a change was taken back that the device was not to store: from then on it may be made by hand only.
@@ -781,6 +784,8 @@ struct Known {
     /// The device has another interface that looks the same.
     twins: bool,
     keys_read: BTreeMap<u8, KeysRead>,
+    /// A change that a device does and did not say it stored, by slot, and what the buttons did then.
+    unstored: BTreeMap<u8, (KeyRequest, KeyMap)>,
     /// The profile each used when everything was last read, or when it was last looked at (`live.rs`).
     in_use: BTreeMap<u8, u8>,
     /// The macros that were begun since it was plugged in, and while its mouse was on: nothing else tells the mouse from
@@ -1014,6 +1019,7 @@ impl Worker {
                     settling: false,
                     read: BTreeMap::new(),
                     keys_read: BTreeMap::new(),
+                    unstored: BTreeMap::new(),
                     in_use: BTreeMap::new(),
                     cut_off: BTreeSet::new(),
                     held: None,

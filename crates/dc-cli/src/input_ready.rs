@@ -165,7 +165,7 @@ fn ended(
         (dc_api::WriteOutcome::Confirmed, _) => {
             say("Confirmed: every key has what it had before the set.")?;
         }
-        (dc_api::WriteOutcome::NotConfirmed, count) => {
+        (dc_api::WriteOutcome::NotStored | dc_api::WriteOutcome::NotConfirmed, count) => {
             let have = count.map_or_else(
                 || "How many keys have the set is not known.".to_owned(),
                 |(have, all)| format!("{have} of {all} keys have the set now."),

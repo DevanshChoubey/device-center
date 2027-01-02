@@ -137,7 +137,8 @@ impl Told<'_> {
         let kept = self.keys.change.as_ref().map(|change| match change {
             KeyWrite::Pending { requested, .. }
             | KeyWrite::NotConfirmed { requested, .. }
-            | KeyWrite::OtherChanged { requested, .. } => *requested,
+            | KeyWrite::OtherChanged { requested, .. }
+            | KeyWrite::NotStored { requested } => *requested,
         });
         let asked = match self.ask {
             Ask::Ended(requested, _) => Some(*requested),

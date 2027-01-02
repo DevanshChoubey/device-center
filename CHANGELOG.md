@@ -15,6 +15,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - A mouse can no longer lose its last right click: Razer, Logitech, MCHOSE, SteelSeries and ATK mice now refuse a button change that would take it, as they did for the left click. Putting buttons back keeps both clicks after each step wherever that is possible, also when it is cut off.
 - The page of the buttons no longer offers an action that the mouse then refuses.
 - The older Lamzu Thorn V2 was named as tried on a real one; the tried one is the 54H20 revision 2.
+- Rapoo mice with a Realtek chip do not tell which of their profiles or DPI stages is in use. The page now says that their settings are those of the first profile, no longer names a stage as the one in use, and saving no longer moves the mouse to another stage.
+- ASUS mice: a button change that works but that the mouse did not say it stored is told as that, also by `dcx`, scenes, game profiles and actions. Asking again stores it.
 
 ### Added
 

@@ -106,7 +106,7 @@ async fn run_with(
     };
     let (line, code) = match stopped {
         WriteOutcome::Confirmed => ("The earbuds say they stopped.\n".to_owned(), 0),
-        WriteOutcome::NotConfirmed => (
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => (
             format!(
                 "Not confirmed: the stop was sent, but the earbuds did not say they stopped. If \
                  they still beep, run `dcx set {} find stop`.\n",

@@ -1185,6 +1185,8 @@ pub enum KeyOutcome {
     Refused(NotChanged),
     /// It was written to and then read: it holds what was asked.
     Confirmed(KeyReading),
+    /// It was read and does what was asked, and did not say that it stored it: it may forget it when it loses power.
+    NotStored(KeyReading),
     /// It was read again, and these places hold something else than was asked.
     Differs(KeyReading, Vec<KeyPosition>),
     /// It was read again, and these places changed, which were not to be changed. Nothing more was sent.
@@ -1207,6 +1209,10 @@ pub trait KeyDialog: Send {
 
     /// Hears what the person found out on their own device, before anything is asked ([`super::trial`]).
     fn open(&mut self, _opened: &[Opened]) {}
+
+    /// Hears that the device does an earlier change that it did not say it stored: this one is stored also when nothing has
+    /// to be written. Only a dialog that can end in [`KeyOutcome::NotStored`] has anything to do here.
+    fn store_again(&mut self) {}
 
     /// Hears which firmware the USB device says it has (`bcdDevice`), before anything is asked; `None` when the system does not tell.
     fn hear_firmware(&mut self, _firmware: Option<u16>) {}

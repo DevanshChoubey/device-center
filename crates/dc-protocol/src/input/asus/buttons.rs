@@ -362,6 +362,8 @@ pub(in crate::input) struct Buttons {
     outcome: Option<KeyOutcome>,
     /// Whether the mouse said that it stored the change.
     saved: bool,
+    /// An earlier change is not stored: store, also when nothing is written.
+    unstored: bool,
 }
 
 impl Buttons {
@@ -381,6 +383,7 @@ impl Buttons {
             pending: None,
             outcome: None,
             saved: false,
+            unstored: false,
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -557,6 +560,12 @@ impl Buttons {
         if self.rounds == 0 {
             return match self.decide(&reading) {
                 Err(why) => self.end(KeyOutcome::Refused(why)),
+                Ok(()) if self.writes.is_empty() && self.unstored => {
+                    // The same question before it as after a change.
+                    self.rounds = 1;
+                    self.at = At::Check;
+                    self.ask(Ask::question(PROFILE, 0));
+                }
                 Ok(()) if self.writes.is_empty() => self.compare(reading),
                 Ok(()) => {
                     self.rounds = 1;
@@ -678,8 +687,7 @@ impl Buttons {
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
         } else if self.rounds > 0 && !self.saved {
-            // The mouse does what was asked, and may forget it when it loses power.
-            KeyOutcome::NotConfirmed(ReadError::NoReply)
+            KeyOutcome::NotStored(reading)
         } else if self.rounds > 0 {
             KeyOutcome::Confirmed(reading)
         } else {
@@ -707,6 +715,10 @@ impl Buttons {
 }
 
 impl KeyDialog for Buttons {
+    fn store_again(&mut self) {
+        self.unstored = true;
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         if let Some(wait) = self.rest.take() {
             return Some(resting(wait));

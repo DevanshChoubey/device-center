@@ -54,7 +54,7 @@ pub(crate) fn run(
             say("Confirmed")?;
             Ok(0)
         }
-        WriteOutcome::NotConfirmed => {
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => {
             say("The keyboard did not confirm it. Read it again to see what it has now.")?;
             Ok(NOT_CONFIRMED)
         }
