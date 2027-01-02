@@ -2492,7 +2492,7 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
 
-## Shokz on the earbuds page (2027-01-01, for the coordinator's approval)
+## Shokz on the earbuds page (approved 2027-01-02 by the coordinator, under the owner's delegation)
 
 No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
 The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
@@ -2610,6 +2610,9 @@ Approved 2027-01-02 by the coordinator, under the owner's delegation: for severa
 
 ## Touch controls on Edifier earbuds (proposed 2027-01-02)
 
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.** "Monitor mode" keeps the maker's word, as no source says
+what it does.
+
 No new layout: on the earbuds page a group "Touch controls" with one chip row per tap or hold that the earbuds say they have, scene
 `edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
 ("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
@@ -2618,6 +2621,8 @@ changed, and the change is refused with "this tap or hold is set to a list of mo
 in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
 
 ## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.**
 
 The footnote of the page of the Earbuds 2 SE, 2 Lite, 4, X9 and X10 Pro ends: "Turning noise cancelling on uses the strength last
 heard on this computer, which may be older than one set on the phone." No layout changes.
