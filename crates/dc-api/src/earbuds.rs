@@ -10,7 +10,7 @@ pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
 use dc_protocol::earbuds::models::{Reach, all, reach, reach_of};
-use dc_protocol::earbuds::{eq, readable};
+use dc_protocol::earbuds::{Protocol, eq, readable};
 use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
@@ -396,6 +396,10 @@ pub const fn class(model: &Model) -> DeviceClass {
 
 const fn parts(model: &Model) -> &'static [Part] {
     match model.body {
+        // Baseus' report names no side (`dc_protocol::earbuds`, its battery answer).
+        Body::Earbuds if matches!(model.protocol, Protocol::Baseus | Protocol::BaseusWrapped) => {
+            &[Part::FirstEarbud, Part::SecondEarbud, Part::Case]
+        }
         Body::Earbuds => &[Part::Left, Part::Right, Part::Case],
         Body::EarbudsOnly => &[Part::Left, Part::Right],
         Body::Headphones | Body::OneLevel => &[Part::Single],

@@ -1576,8 +1576,8 @@ async fn a_wrapped_baseus_is_read_and_changed() {
     assert_eq!(
         e.levels(),
         [
-            (Part::Left, Some(70)),
-            (Part::Right, Some(80)),
+            (Part::FirstEarbud, Some(70)),
+            (Part::SecondEarbud, Some(80)),
             (Part::Case, Some(90))
         ]
     );
@@ -1710,6 +1710,207 @@ async fn the_ones_that_ask_one_earbud_say_so_of_the_other() {
         );
         drop(state);
         assert!(e.set(NOISE, Choice::Off).await.is_err(), "{name}");
+        e.check();
+    }
+}
+
+// The five ways a change of a Baseus model can go (rule H5), in both framings. derived-doc: PairFree 67877f47
+// `docs/baseus/COMMANDS.md` and `TRANSPORT.md`; the values and times are ours.
+
+/// One framing: a model of it, a question, an answer and a change.
+struct Framing {
+    name: &'static str,
+    ask: fn(&str) -> String,
+    says: fn(&str) -> String,
+    change: fn(&str) -> String,
+}
+
+const FRAMINGS: [Framing; 2] = [
+    Framing {
+        name: "Baseus Bowie M4s",
+        ask: |id| baseus_out(1, id),
+        says: baseus_in,
+        change: |record| baseus_out(3, record),
+    },
+    Framing {
+        name: "Baseus Bowie MH1",
+        ask: |id| format!("out ba {id}"),
+        says: |record| format!("in aa {record}"),
+        change: |record| format!("out ba {record}"),
+    },
+];
+
+impl Framing {
+    /// Until everything is read: noise control is indoor, game mode and (on the headphones) bass are off.
+    fn start(&self) -> Vec<(u32, String)> {
+        let mut out = vec![
+            (0, (self.ask)("19")),
+            (10, (self.says)("19 00 10 12 10 12")),
+            (10, (self.ask)("02")),
+        ];
+        let earbuds = self.name.ends_with("M4s");
+        if earbuds {
+            out.extend([
+                (20, (self.says)("02 46 00 50 01")),
+                (20, (self.ask)("27")),
+                (30, (self.says)("27 5a")),
+            ]);
+        } else {
+            out.push((30, (self.says)("02 46 00 00 01")));
+        }
+        out.extend([
+            (30, (self.ask)("33")),
+            (40, (self.says)("33 01 66")),
+            (40, (self.ask)("23")),
+            (50, (self.says)("23 00")),
+        ]);
+        if !earbuds {
+            out.extend([(50, (self.ask)("53")), (60, (self.says)("53 00"))]);
+        }
+        out
+    }
+
+    /// The change to transparency, as it goes out.
+    fn to_transparency(&self) -> String {
+        (self.change)("34 02 ff")
+    }
+}
+
+async fn change_with(framing: &Framing, after: Vec<(u32, String)>) -> (Device, Outcome) {
+    let lines = [framing.start(), after].concat();
+    let e = connect(framing.name, &lines).await;
+    let outcome = e.set(NOISE, Choice::Transparency).await;
+    (e, outcome)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_change_is_confirmed_by_its_read_back() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (210, (f.says)("34 01")),
+                (1200, (f.ask)("33")),
+                (1210, (f.says)("33 02 ff")),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, CONFIRMED, "{}", f.name);
+        assert_eq!(
+            e.value(NOISE),
+            Some(WriteState::Confirmed(Choice::Transparency))
+        );
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_acknowledgement_alone_confirms_nothing() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (210, (f.says)("34 01")),
+                (1200, (f.ask)("33")),
+                (4200, (f.ask)("33")),
+                (7200, (f.ask)("33")),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_that_tells_the_old_value_again_has_not_confirmed() {
+    for f in FRAMINGS {
+        let old = || (f.says)("33 01 66");
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (1200, (f.ask)("33")),
+                (1210, old()),
+                (4200, (f.ask)("33")),
+                (4210, old()),
+                (7200, (f.ask)("33")),
+                (7210, old()),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
+        assert_eq!(
+            e.value(NOISE),
+            Some(WriteState::NotConfirmed {
+                requested: Choice::Transparency,
+                last_confirmed: Choice::Indoor
+            }),
+            "{}",
+            f.name
+        );
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_that_tells_the_change_on_its_own_has_confirmed_it() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![(200, f.to_transparency()), (600, (f.says)("33 02 ff"))],
+        )
+        .await;
+        assert_eq!(outcome, CONFIRMED, "{}", f.name);
+        e.check();
+    }
+}
+
+// A question of a refresh got no answer. Its answer comes after the change, saying what was asked for: it may be from before
+// the change, so the value is asked for once more, and that says the old one.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_a_baseus() {
+    for f in FRAMINGS {
+        let mut lines = f.start();
+        lines.extend([(200, (f.ask)("19")), (210, (f.says)("19 00 10 12 10 12"))]);
+        lines.extend([(210, (f.ask)("02"))]);
+        if f.name.ends_with("M4s") {
+            lines.extend([
+                (220, (f.says)("02 46 00 50 01")),
+                (220, (f.ask)("27")),
+                (230, (f.says)("27 5a")),
+            ]);
+        } else {
+            lines.push((230, (f.says)("02 46 00 00 01")));
+        }
+        // No answer to the noise control, then the rest.
+        lines.extend([
+            (230, (f.ask)("33")),
+            (2230, (f.ask)("23")),
+            (2240, (f.says)("23 00")),
+        ]);
+        if !f.name.ends_with("M4s") {
+            lines.extend([(2240, (f.ask)("53")), (2250, (f.says)("53 00"))]);
+        }
+        let old = || (f.says)("33 01 66");
+        lines.extend([
+            (2300, f.to_transparency()),
+            (2400, (f.says)("33 02 ff")),
+            (2400, (f.ask)("33")),
+            (2410, old()),
+            (5300, (f.ask)("33")),
+            (5310, old()),
+            (8300, (f.ask)("33")),
+            (8310, old()),
+            (11300, (f.ask)("33")),
+        ]);
+        let e = connect(f.name, &lines).await;
+        e.commands.send(SessionCommand::Refresh).await.unwrap();
+        sleep(Duration::from_millis(2100)).await;
+        let outcome = e.set(NOISE, Choice::Transparency).await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
         e.check();
     }
 }

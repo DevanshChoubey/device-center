@@ -89,7 +89,7 @@ fn a_wrapped_reply_is_read_only_with_its_own_crc() {
 }
 
 #[test]
-fn earbuds_tell_left_right_and_the_case() {
+fn earbuds_tell_two_levels_without_a_side_and_the_case() {
     let cell = |part, level| {
         Heard::Battery(Cell {
             part,
@@ -101,8 +101,8 @@ fn earbuds_tell_left_right_and_the_case() {
     assert_eq!(
         told(name, &hex("aa02 46 00 50 01 aa27 5a")),
         [
-            cell(Part::Left, Some(70)),
-            cell(Part::Right, Some(80)),
+            cell(Part::FirstEarbud, Some(70)),
+            cell(Part::SecondEarbud, Some(80)),
             cell(Part::Case, Some(90)),
         ]
     );
@@ -118,6 +118,25 @@ fn earbuds_tell_left_right_and_the_case() {
         .map(|a| a.command)
         .collect();
     assert_eq!(asks, [0x19, 0x02]);
+}
+
+// `33 01 00`: noise cancelling with scene or strength 0. Off is the byte 0 of this table, so the reading must not be it.
+#[test]
+fn noise_cancelling_with_nothing_chosen_is_not_off() {
+    for (name, told_as) in [
+        ("Baseus Bowie M4s", wrapped("330100")),
+        ("Baseus Bowie MH1", hex("aa33 01 00")),
+    ] {
+        let heard = told(name, &told_as);
+        let [Heard::Setting(What::Noise, byte)] = heard[..] else {
+            panic!("{name}: {heard:?}");
+        };
+        let offered = model(name).offer(What::Noise).unwrap().values;
+        assert!(
+            offered.iter().all(|(_, b)| *b != byte),
+            "{name}: {byte:02x}"
+        );
+    }
 }
 
 #[test]

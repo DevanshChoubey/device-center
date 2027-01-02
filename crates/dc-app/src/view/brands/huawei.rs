@@ -219,7 +219,7 @@ fn worn_title(ear: &PartReading<bool>) -> Option<&'static str> {
     match ear.part {
         Part::Left => Some("Left earbud in your ear"),
         Part::Right => Some("Right earbud in your ear"),
-        Part::Case | Part::Single => None,
+        Part::Case | Part::Single | Part::FirstEarbud | Part::SecondEarbud => None,
     }
 }
 

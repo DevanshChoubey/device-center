@@ -701,6 +701,8 @@ fn part_label(part: Part, class: Option<DeviceClass>) -> String {
         Part::Left => "Left",
         Part::Right => "Right",
         Part::Case => "Case",
+        Part::FirstEarbud => "Earbud 1",
+        Part::SecondEarbud => "Earbud 2",
         Part::Single => match class {
             Some(DeviceClass::Headphones) => "Headphones",
             Some(DeviceClass::Watch) => "Watch",

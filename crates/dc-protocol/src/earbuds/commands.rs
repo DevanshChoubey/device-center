@@ -328,7 +328,6 @@ macro_rules! pairfree {
 }
 
 /// The maker's app, the place in it, and who read it; `None` for Haylou.
-#[expect(clippy::too_many_lines, reason = "one arm for each maker: a table")]
 fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match protocol {
         Protocol::Haylou => return None,
@@ -397,15 +396,13 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "BudsProxy, PduParser and BudsConfigType",
             pairfree!("docs/motorola/PROTOCOL.md"),
         ),
-        Protocol::Baseus => (
+        // The commands are in `COMMANDS.md`; each model and how it is reached are in `data/baseus/catalogue.json`, and the
+        // scenes and strengths of its noise control in `BaseusAnc.kt`. The wrapping is in `docs/baseus/TRANSPORT.md`.
+        Protocol::Baseus | Protocol::BaseusWrapped => (
             "Baseus 2.18.0 for Android",
-            "ClassicBtDataRwManager and BluetoothDataWriteManager",
-            pairfree!("docs/baseus/PROTOCOL.md"),
-        ),
-        Protocol::BaseusWrapped => (
-            "Baseus 2.18.0 for Android",
-            "HeadPhoneDataResolveManager.d and f",
-            pairfree!("docs/baseus/TRANSPORT.md"),
+            "EarphoneFunctionShowFragmentNewUI and NoiseReduceDataModel (the commands, COMMANDS.md), DeviceManager (each model, \
+             data/baseus/catalogue.json) and its scenes and strengths (BaseusAnc.kt)",
+            pairfree!("docs/baseus/COMMANDS.md"),
         ),
         Protocol::Technics => (
             "Technics Audio Connect 5.0.1 for Android",

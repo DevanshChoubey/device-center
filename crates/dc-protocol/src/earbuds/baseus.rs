@@ -33,7 +33,8 @@ const CANCELLING: u8 = 1;
 const TRANSPARENCY: u8 = 2;
 /// The scene or strength that says "none": what the app sends where nothing is chosen.
 const NO_SCENE: u8 = 0xFF;
-/// The values of [`What::Noise`] from here on are strengths, see the model table.
+/// The values of [`What::Noise`] from here on are strengths, see the model table. By itself, with no strength, it is what noise
+/// cancelling with nothing chosen is read as: no offer has it, so it is shown as unrecognised and never as off.
 const LEVELS: u8 = 0xF0;
 
 pub(super) fn opening(model: &Model) -> Vec<Ask> {
@@ -53,10 +54,12 @@ fn battery(model: &Model, payload: &[u8]) -> Vec<Heard> {
         })
     };
     match (model.body, payload) {
-        // Two levels, each with its number.
-        (Body::Earbuds, [left, 0, right, 1]) => {
-            vec![cell(Part::Left, *left), cell(Part::Right, *right)]
-        }
+        // Two levels, each with its number. Which ear each number is depends on the product (`COMMANDS.md`, `02`), and no
+        // source says it for a model, so neither is named left or right.
+        (Body::Earbuds, [first, 0, second, 1]) => vec![
+            cell(Part::FirstEarbud, *first),
+            cell(Part::SecondEarbud, *second),
+        ],
         // The first one is the headphones'.
         (Body::Headphones, [raw, 0, ..] | [raw]) => vec![cell(Part::Single, *raw)],
         _ => Vec::new(),
@@ -81,6 +84,8 @@ fn noise(model: &Model, mode: u8, scene: u8) -> Option<u8> {
                 LEVELS | scene
             } else if scene >= LEVELS {
                 NO_SCENE
+            } else if scene == 0 {
+                LEVELS
             } else {
                 scene
             })

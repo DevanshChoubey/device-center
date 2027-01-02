@@ -1049,3 +1049,107 @@ async fn the_freebuds_3_are_asked_and_changed_in_the_oldest_form() {
     );
     e.check();
 }
+
+// The ways a change of the noise control can go (rule H5), for the oldest form (FreeBuds 3) and for Honor. The frames are in
+// the layouts of the tests above; the values and times are ours.
+
+/// The oldest form or Honor's: the model, what it reports as its number, the noise question, off and noise cancelling as it
+/// says them, and the change to noise cancelling.
+struct Way {
+    name: &'static str,
+    number: &'static str,
+    ask: String,
+    off: String,
+    on: String,
+    change: String,
+}
+
+fn ways() -> [Way; 2] {
+    [
+        Way {
+            name: "HUAWEI FreeBuds 3",
+            number: "BTFT0003-000027",
+            ask: "out 5a 00 05 00 2b 05 01 00 e8 89".to_owned(),
+            off: "in 5a 00 06 00 2b 05 01 01 00 1e 95".to_owned(),
+            on: "in 5a 00 06 00 2b 05 01 01 01 0e b4".to_owned(),
+            change: "out 5a 00 06 00 2b 04 01 01 01 78 00".to_owned(),
+        },
+        Way {
+            name: "HONOR Earbuds 2 SE",
+            number: "BTV-ME10-00L003",
+            ask: ASK_NOISE.to_owned(),
+            off: made("in", 0x2B2A, &[(1, &[2, 0])]),
+            on: made("in", 0x2B2A, &[(1, &[2, 1])]),
+            change: made("out", 0x2B04, &[(1, &[1, 2])]),
+        },
+    ]
+}
+
+/// Connects `way`, reads off, asks for noise cancelling at 1 s, and takes what `after` says happens then.
+async fn cancel_noise(way: &Way, after: &[(u32, &str)]) -> (Device, Outcome) {
+    let number = info(way.number);
+    let mut lines = vec![
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, way.ask.as_str()),
+        (110, BATTERY),
+        (120, way.off.as_str()),
+        (1000, way.change.as_str()),
+    ];
+    lines.extend_from_slice(after);
+    let e = connect(way.name, &lines).await;
+    e.sleep_until_ms(1000).await;
+    let outcome = e
+        .set(HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling))
+        .await;
+    (e, outcome)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_acknowledgement_alone_confirms_no_noise_control() {
+    for way in ways() {
+        let (e, outcome) = cancel_noise(&way, &[(1010, NOISE_ACK), (1010, &way.ask)]).await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", way.name);
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_old_noise_mode_again_confirms_nothing() {
+    for way in ways() {
+        let after = [
+            (1010, NOISE_ACK),
+            (1010, way.ask.as_str()),
+            (1020, way.off.as_str()),
+        ];
+        let (e, outcome) = cancel_noise(&way, &after).await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", way.name);
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_old_answer_that_comes_late_does_not_end_the_wait_for_the_noise_mode() {
+    for way in ways() {
+        let after = [
+            // Said on its own, before the change was made.
+            (1005, way.off.as_str()),
+            (1010, NOISE_ACK),
+            (1010, way.ask.as_str()),
+            (1500, way.on.as_str()),
+        ];
+        let (e, outcome) = cancel_noise(&way, &after).await;
+        assert_eq!(outcome, CONFIRMED, "{}", way.name);
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_noise_mode_the_earbuds_tell_on_their_own_confirms_the_change() {
+    for way in ways() {
+        let (e, outcome) = cancel_noise(&way, &[(1005, way.on.as_str())]).await;
+        assert_eq!(outcome, CONFIRMED, "{}", way.name);
+        e.check();
+    }
+}

@@ -436,6 +436,8 @@ impl Session {
                     Part::Left => Some(0),
                     Part::Right => Some(1),
                     Part::Case => Some(2),
+                    // No Huawei report is without its sides.
+                    Part::FirstEarbud | Part::SecondEarbud => continue,
                 };
                 let level = match at {
                     None => b.single.filter(|_| one),
@@ -462,7 +464,7 @@ impl Session {
                 let worn = match ear.part {
                     Part::Left => left,
                     Part::Right => right,
-                    Part::Single | Part::Case => None,
+                    Part::Single | Part::Case | Part::FirstEarbud | Part::SecondEarbud => None,
                 };
                 if let Some(value) = worn {
                     ear.reading = Reading::Value { value, freshness };

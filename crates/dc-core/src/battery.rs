@@ -57,6 +57,10 @@ pub enum Part {
     Right,
     /// Charging case.
     Case,
+    /// One of two earbuds, where the device's report does not tell which ear it is: the first it lists.
+    FirstEarbud,
+    /// The other one.
+    SecondEarbud,
 }
 
 /// A reading tagged with the part it belongs to.

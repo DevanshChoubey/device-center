@@ -286,6 +286,8 @@ pub fn batteries(s: &HeadsetSnapshot) -> Vec<BatteryView> {
             Part::Right => "Right",
             Part::Case => "Case",
             Part::Single => "Headset",
+            Part::FirstEarbud => "Earbud 1",
+            Part::SecondEarbud => "Earbud 2",
         };
         let mut view = battery_view(s, label, Some(&part.reading));
         if part.part == Part::Case && matches!(view.level, Level::Low | Level::Mid) {

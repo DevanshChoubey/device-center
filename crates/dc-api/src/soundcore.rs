@@ -221,7 +221,9 @@ pub(crate) fn battery_gap(model: &SoundcoreModel, part: Part) -> Option<&'static
     match part {
         Part::Case if model.layout.case_battery.is_some() => None,
         Part::Case => model.unported(Feature::CaseBattery),
-        Part::Single | Part::Left | Part::Right => model.unported(Feature::EarbudBattery),
+        Part::Single | Part::Left | Part::Right | Part::FirstEarbud | Part::SecondEarbud => {
+            model.unported(Feature::EarbudBattery)
+        }
     }
 }
 

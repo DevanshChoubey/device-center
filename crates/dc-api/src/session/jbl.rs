@@ -752,6 +752,9 @@ impl Session {
                         Part::Left => level(b.left, freshness),
                         Part::Right => level(b.right, freshness),
                         Part::Case => level(b.case, freshness),
+                        Part::FirstEarbud | Part::SecondEarbud => {
+                            Reading::Error(ReadError::NotReported)
+                        }
                         // Headphones report their one battery on both sides.
                         Part::Single if b.left.level == b.right.level => {
                             let agreed = b.left.charging.filter(|_| b.left == b.right);

@@ -497,7 +497,7 @@ fn in_ear(b: &mut BoseReadings, left: bool, right: bool, freshness: Freshness) {
             }
             Part::Left => true,
             Part::Right => right,
-            Part::Single | Part::Case => continue,
+            Part::Single | Part::Case | Part::FirstEarbud | Part::SecondEarbud => continue,
         };
         part.reading = Reading::Value { value, freshness };
     }
