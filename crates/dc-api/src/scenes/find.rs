@@ -657,7 +657,8 @@ fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
             .iter()
             .any(|t| t.gesture == g && t.choices.contains(&a)),
         // A scene sets values; putting an old one back is not one.
-        EdifierSetting::PutBackTouch(_) => false,
+        EdifierSetting::PutBackTouch(_) | EdifierSetting::PutBackPowerOffTimer => false,
+        EdifierSetting::PowerOffTimer(m) => e.power_off_choices.contains(&m),
     })
 }
 

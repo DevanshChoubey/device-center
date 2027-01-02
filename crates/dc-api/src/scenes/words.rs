@@ -198,6 +198,20 @@ fn airpods(setting: crate::airpods::AirpodsSetting) -> Words {
     }
 }
 
+fn edifier(setting: EdifierSetting) -> Words {
+    const TIMER: &str = "Power-off timer";
+    match setting {
+        EdifierSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        EdifierSetting::SoundMode(m) => of("Sound mode", said(&m)),
+        EdifierSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        EdifierSetting::Touch(g, a) => of(g.words(), a.words().to_owned()),
+        EdifierSetting::PutBackTouch(g) => of(g.words(), "Put back".to_owned()),
+        EdifierSetting::PowerOffTimer(0) => of(TIMER, "Off".to_owned()),
+        EdifierSetting::PowerOffTimer(m) => of(TIMER, format!("{m} minutes")),
+        EdifierSetting::PutBackPowerOffTimer => of(TIMER, "Put back".to_owned()),
+    }
+}
+
 fn bluetooth(setting: &Setting) -> Words {
     match setting {
         Setting::Listening(s) => {
@@ -253,13 +267,7 @@ fn bluetooth(setting: &Setting) -> Words {
         },
         Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Airpods(s) => airpods(*s),
-        Setting::Edifier(s) => match s {
-            EdifierSetting::NoiseControl(m) => of(NOISE, said(m)),
-            EdifierSetting::SoundMode(m) => of("Sound mode", said(m)),
-            EdifierSetting::Equalizer(p) => of(EQUALIZER, said(p)),
-            EdifierSetting::Touch(g, a) => of(g.words(), a.words().to_owned()),
-            EdifierSetting::PutBackTouch(g) => of(g.words(), "Put back".to_owned()),
-        },
+        Setting::Edifier(s) => edifier(*s),
         Setting::Vivo(s) => match s {
             VivoSetting::NoiseControl(m) => of(NOISE, said(m)),
             VivoSetting::NoiseLevel(l) => of(LEVEL, said(l)),

@@ -2628,6 +2628,13 @@ Before a tap or hold is changed for the first time, what it did is read and kept
 chip row below it, "{the tap}, before the first change", has one chip "Put back: {what it did}". Scene `edifier-touch-before`
 (`brands/edifier.js`), picture `review/edifier-touch-before.png`. The row goes once the earbuds show the old action again.
 
+## Power-off timer on Edifier earbuds (proposed 2027-01-02, not approved yet)
+
+Opened by the owner on 2027-01-02, relayed by the coordinator. On the earbuds page a group "Power" with one chip row, "Turn off
+after": "Never" and the minutes of the menu that the earbuds name. After a change, "Turn off after, before the first change" with
+the chip "Put back: {what it was}", as for a tap. Scenes `edifier-timer` and `edifier-timer-before` (`brands/edifier.js`),
+picture `review/edifier-timer-before.png`.
+
 ## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation.**

@@ -28,6 +28,7 @@ const LOCK_WAIT: Duration = Duration::from_millis(500);
 const STRENGTHS: &str = "noise-strengths.json";
 /// What a tap or hold of Edifier earbuds did before this app first changed it.
 const TAPS: &str = "edifier-taps.json";
+const TIMERS: &str = "edifier-timers.json";
 /// More than every curve of many devices takes.
 const LIMIT: usize = 256 * 1024;
 
@@ -45,6 +46,14 @@ struct Tap {
     group: u8,
     gesture: Gesture,
     before: TouchAction,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Timer {
+    device: DeviceId,
+    /// The menu of durations it was read with: an old value goes back onto the same one alone.
+    group: u8,
+    before: u16,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -170,6 +179,44 @@ impl Curves {
         disk::replace(dir, TAPS, &serde_json::to_string(&all)?)
     }
 
+    /// The minutes the power-off timer of `device` had before this app first changed it.
+    pub(crate) fn timer_before(&self, device: DeviceId, group: u8) -> Option<u16> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = timers(dir.as_deref()?).ok()?;
+        all.into_iter()
+            .find(|t| t.device == device && t.group == group)
+            .map(|t| t.before)
+    }
+
+    /// Before a timer that says `now` is changed: makes sure that an old value is on the disk, as [`Curves::keep_tap`] does.
+    pub(crate) fn keep_timer(&self, device: DeviceId, group: u8, now: u16) -> std::io::Result<()> {
+        self.change_timers(|all| {
+            if !all.iter().any(|t| t.device == device && t.group == group) {
+                all.push(Timer {
+                    device,
+                    group,
+                    before: now,
+                });
+            }
+        })
+    }
+
+    /// Forgets the old value once the earbuds say it again.
+    pub(crate) fn drop_timer(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
+        self.change_timers(|all| all.retain(|t| t.device != device || t.group != group))
+    }
+
+    fn change_timers(&self, change: impl FnOnce(&mut Vec<Timer>)) -> std::io::Result<()> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = dir.as_deref() else {
+            return Err(ErrorKind::NotFound.into());
+        };
+        let _lock = lock(dir)?;
+        let mut all = timers(dir)?;
+        change(&mut all);
+        disk::replace(dir, TIMERS, &serde_json::to_string(&all)?)
+    }
+
     /// Before the values `wanted` are sent over `now`, whose bytes are `bytes`: makes sure that an old copy is on the disk. An
     /// error means that it is not: the file cannot be written, or holds what this app cannot read, which is never written over.
     pub(crate) fn keep(
@@ -245,6 +292,15 @@ impl Saved {
 /// The old actions on disk; none where there is no file yet.
 fn taps(dir: &Path) -> std::io::Result<Vec<Tap>> {
     match disk::read(&dir.join(TAPS), LIMIT) {
+        Ok(Some(bytes)) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(None) => Err(ErrorKind::Unsupported.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn timers(dir: &Path) -> std::io::Result<Vec<Timer>> {
+    match disk::read(&dir.join(TIMERS), LIMIT) {
         Ok(Some(bytes)) => Ok(serde_json::from_slice(&bytes)?),
         Ok(None) => Err(ErrorKind::Unsupported.into()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),

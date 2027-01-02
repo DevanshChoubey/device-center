@@ -37,6 +37,23 @@ pub(crate) enum EdifierChange {
         #[arg(value_parser = gesture)]
         gesture: Gesture,
     },
+    /// After how many minutes the earbuds turn themselves off. `dcx status` lists the timer of the earbuds that have one;
+    /// nobody that we know of has tried a change.
+    PowerOffTimer {
+        /// The minutes, or off.
+        #[arg(value_parser = minutes)]
+        after: u16,
+    },
+    /// Put back what the power-off timer said before Device Center first changed it.
+    PowerOffTimerPutBack,
+}
+
+fn minutes(word: &str) -> Result<u16, String> {
+    if word == "off" {
+        return Ok(0);
+    }
+    word.parse()
+        .map_err(|_| "a number of minutes, or off".to_owned())
 }
 
 fn gesture(word: &str) -> Result<Gesture, String> {
@@ -123,6 +140,8 @@ impl EdifierChange {
             }),
             Self::Touch { gesture, action } => EdifierSetting::Touch(*gesture, *action),
             Self::TouchPutBack { gesture } => EdifierSetting::PutBackTouch(*gesture),
+            Self::PowerOffTimer { after } => EdifierSetting::PowerOffTimer(*after),
+            Self::PowerOffTimerPutBack => EdifierSetting::PutBackPowerOffTimer,
             Self::Equalizer { preset } => EdifierSetting::Equalizer(match preset {
                 Preset::Classic => EqPreset::Classic,
                 Preset::Pop => EqPreset::Pop,

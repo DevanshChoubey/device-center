@@ -842,3 +842,159 @@ async fn before_the_capability_answer_the_taps_are_not_known_yet() {
     );
     e.check();
 }
+
+// derived-upstream: PairFree 67877f47 `docs/edifier/PROTOCOL.md` L119-L134 and `EdifierSession.kt`: `D3` reads the power-off
+// timer in minutes, two bytes high byte first, `D1` sets it, `D2` turns it off, and byte 9 of the `D8` answer names the menu.
+// Opened by the owner on 2027-01-02. The frames are laid out as real devices' with values of ours.
+
+/// A listed model that names the timer menu `group` and says `minutes`.
+fn timer_start(group: u8, minutes: u16) -> Vec<(u32, String)> {
+    let mut capability = [0_u8; 17];
+    capability[9] = group;
+    let mut lines = vec![
+        (0, "out aa ec c6 00 00 5c".to_owned()),
+        (50, "in bb ec c6 00 03 01 00 01 72".to_owned()),
+        (350, "out aa ec f2 00 00 88".to_owned()),
+        (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a".to_owned()),
+        (700, "out aa ec d8 00 00 6e".to_owned()),
+        (750, made("in", 0xD8, &capability)),
+    ];
+    if group > 0 {
+        lines.extend(timer_read(1100, minutes));
+    }
+    lines
+}
+
+/// The timer is asked, and says `minutes`.
+fn timer_read(at: u32, minutes: u16) -> [(u32, String); 2] {
+    [
+        (at, made("out", 0xD3, &[])),
+        (at.wrapping_add(5), made("in", 0xD3, &minutes.to_be_bytes())),
+    ]
+}
+
+fn timer(minutes: u16) -> Setting {
+    Setting::Edifier(EdifierSetting::PowerOffTimer(minutes))
+}
+
+const PUT_TIMER_BACK: Setting = Setting::Edifier(EdifierSetting::PutBackPowerOffTimer);
+
+fn minutes(e: &Device) -> Option<u16> {
+    confirmed(&e.readings().power_off)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_power_off_timer_is_read_first_changed_read_back_and_put_back() {
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 60));
+    // Off has a command of its own.
+    lines.extend(timer_read(4000, 60));
+    lines.push((4010, made("out", 0xD2, &[])));
+    lines.extend(timer_read(4400, 0));
+    // Put back: what it was before the first change.
+    lines.extend(timer_read(5000, 0));
+    lines.push((5010, made("out", 0xD1, &[0, 30])));
+    lines.extend(timer_read(5400, 30));
+    let e = touch_keeping(&lines, kept).await;
+    assert_eq!(minutes(&e), Some(30));
+    assert_eq!(e.readings().power_off_choices, [0, 10, 20, 30, 60, 90]);
+    assert_eq!(e.readings().power_off_before, None);
+    let note = e.state.borrow().settings_not_tried();
+    assert!(note.is_some_and(|text| text.contains("power-off timer")));
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, Some(30));
+    assert_eq!(e.set(timer(0)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, Some(30));
+    assert_eq!(e.set(PUT_TIMER_BACK).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(minutes(&e), Some(30));
+    assert_eq!(e.readings().power_off_before, None);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_timer_value_is_not_shown_as_one_and_not_written_over() {
+    let (_dir, kept) = store();
+    let e = touch_keeping(&timer_start(1, 45), kept).await;
+    assert_eq!(
+        e.readings().power_off,
+        Reading::Error(ReadError::InvalidValue {
+            what: "power-off timer",
+            raw: 45
+        })
+    );
+    assert!(e.set(timer(60)).await.is_err());
+    e.check();
+    // Said by the read right before the change.
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 45));
+    let e = touch_keeping(&lines, kept).await;
+    assert!(e.set(timer(60)).await.is_err());
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timer_is_not_changed_unread_or_without_its_old_value_on_the_disk() {
+    // The read before the change gets no answer.
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.push((3000, made("out", 0xD3, &[])));
+    let e = touch_keeping(&lines, kept).await;
+    assert!(matches!(
+        e.set(timer(60)).await,
+        Err(ApiError::StateUnknown { .. })
+    ));
+    e.check();
+    // There is no folder to keep the old value in.
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    let e = touch_device(&lines).await;
+    assert!(matches!(
+        e.set(timer(60)).await,
+        Err(ApiError::Refused { .. })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timer_that_reads_back_as_before_is_not_confirmed() {
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 30));
+    let e = touch_keeping(&lines, kept).await;
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::NotConfirmed));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn earbuds_that_name_no_timer_menu_are_not_asked_about_it() {
+    // 4 is no menu of the app's.
+    for group in [0, 4] {
+        let mut lines = timer_start(group, 0);
+        lines.truncate(6);
+        let e = touch_device(&lines).await;
+        assert!(matches!(
+            e.readings().power_off,
+            Reading::Unsupported { .. }
+        ));
+        assert!(e.readings().power_off_choices.is_empty(), "{group}");
+        assert!(matches!(
+            e.set(timer(30)).await,
+            Err(ApiError::FeatureNotOnModel { .. })
+        ));
+        e.check();
+    }
+    // A duration of another menu is not one of these earbuds'.
+    let (_dir, kept) = store();
+    let e = touch_keeping(&timer_start(1, 30), kept).await;
+    assert!(matches!(
+        e.set(timer(180)).await,
+        Err(ApiError::FeatureNotOnModel { .. })
+    ));
+    e.check();
+}

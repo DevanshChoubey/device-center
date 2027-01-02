@@ -28,6 +28,14 @@ pub(crate) fn lines(e: &EdifierReadings) -> Vec<(String, String)> {
     if !matches!(e.ldac, Reading::Unsupported { .. }) {
         lines.push(("LDAC".to_owned(), reading(&e.ldac, |v| ldac(*v).to_owned())));
     }
+    if !matches!(e.power_off, Reading::Unsupported { .. }) {
+        let says = reading(&e.power_off, |w| write_state(w, |v| timer(*v)));
+        let says = match e.power_off_before {
+            Some(before) => format!("{says} (before the first change: {})", timer(before)),
+            None => says,
+        };
+        lines.push(("Power-off timer".to_owned(), says));
+    }
     for one in &e.touch {
         let does = reading(&one.reading, |w| write_state(w, |v| v.words().to_owned()));
         let does = match one.before {
@@ -50,12 +58,23 @@ pub(crate) fn confirmed_value(
         }
         EdifierSetting::SoundMode(_) => crate::confirmed(&e.sound_mode, |v| sound(*v).to_owned()),
         EdifierSetting::Equalizer(_) => crate::confirmed(&e.equalizer, |v| preset(*v).to_owned()),
+        EdifierSetting::PowerOffTimer(_) | EdifierSetting::PutBackPowerOffTimer => {
+            crate::confirmed(&e.power_off, |v| timer(*v))
+        }
         EdifierSetting::Touch(gesture, _) | EdifierSetting::PutBackTouch(gesture) => {
             e.touch.iter().find(|t| t.gesture == gesture).map_or_else(
                 || Err("these earbuds have not said what their taps do".to_owned()),
                 |one| crate::confirmed(&one.reading, |v| v.words().to_owned()),
             )
         }
+    }
+}
+
+fn timer(minutes: u16) -> String {
+    if minutes == 0 {
+        "Never".to_owned()
+    } else {
+        format!("{minutes} minutes")
     }
 }
 

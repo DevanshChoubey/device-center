@@ -19,6 +19,13 @@ fn settings(s: &DeviceSnapshot) -> Vec<String> {
     if edifier_touch || crate::touch::touch_not_tried(s) {
         all.push("touch controls".to_owned());
     }
+    // The same for Edifier's power-off timer.
+    if s.edifier
+        .as_ref()
+        .is_some_and(|e| !e.power_off_choices.is_empty())
+    {
+        all.push("power-off timer".to_owned());
+    }
     if s.galaxy.is_some() {
         let model = galaxy::models::GALAXY_MODELS
             .iter()

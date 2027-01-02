@@ -3225,6 +3225,38 @@ fn edifier_taps_are_waited_for_without_a_noise_group() {
     assert!(text.contains("could not keep"), "{text}");
 }
 
+// derived-doc: the layout of real devices' frames and of PairFree 67877f47 `docs/edifier/PROTOCOL.md` L119-L134, values of ours.
+const EDIFIER_TIMER: &str = "# provenance: derived-doc\n# model: X5 Lite\n# address: 02:00:00:00:00:04\n# name: EDIFIER X5 Lite\n\
+0 out aa ec c6 00 00 5c\n50 in bb ec c6 00 03 01 00 01 72\n350 out aa ec f2 00 00 88\n400 in bb ec f2 00 06 03 39 39 46 00 00 5a\n700 out aa ec d8 00 00 6e\n750 in bb ec d8 00 11 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 91\n1100 out aa ec d3 00 00 69\n1150 in bb ec d3 00 02 00 1e 9a\n";
+
+#[test]
+fn the_edifier_power_off_timer_is_shown_and_changed_by_dcx() {
+    let env = Env::new();
+    let fixture = env.fixture("timer.txt", EDIFIER_TIMER);
+    let out = env.run(&["--replay", path(&fixture), "status", "EDIFIER X5 Lite"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let shown = galaxy_line(&text, "Power-off timer");
+    assert!(shown.starts_with("30 minutes"), "{shown}");
+
+    // A replay keeps nothing on the disk, so the change ends after the read before it.
+    let change = "1600 out aa ec d3 00 00 69\n1610 in bb ec d3 00 02 00 1e 9a\n";
+    let fixture = env.fixture("set.txt", &format!("{EDIFIER_TIMER}{change}"));
+    let args = [
+        "--replay",
+        path(&fixture),
+        "set",
+        "EDIFIER X5 Lite",
+        "edifier",
+        "power-off-timer",
+        "60",
+    ];
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("could not keep"), "{text}");
+}
+
 // derived-doc: the frames are those of real W820NB Double Gold headphones, mEDIFIER
 // doc/KnownCommands/W820NB_Double_Gold.txt (10056b5) L102-L103 and L172-L195; the times are ours.
 #[test]

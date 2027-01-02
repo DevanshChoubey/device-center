@@ -588,11 +588,15 @@ fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
         sound_modes: _,
         eq_presets: _,
         touch,
+        power_off,
+        power_off_choices: _,
+        power_off_before: _,
     } = r;
     one(noise_control, reason);
     one(sound_mode, reason);
     one(equalizer, reason);
     one(ldac, reason);
+    one(power_off, reason);
     for t in touch {
         one(&mut t.reading, reason);
     }

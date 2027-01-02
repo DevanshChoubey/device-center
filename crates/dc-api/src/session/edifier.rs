@@ -74,6 +74,14 @@ const GAP: Duration = Duration::from_millis(350);
 /// Why noise control is not asked of a listed model whose capability answer names no group.
 const OWN_LIST: &str = "this tap or hold is set to something device-center does not set, so it could not be put back; change it \
     in Edifier's app";
+/// What the power-off timer is called.
+const TIMER: &str = "power-off timer";
+const NO_TIMER: &str =
+    "these earbuds do not say that they have a power-off timer device-center knows";
+const UNKNOWN_TIMER: &str =
+    "the power-off timer says something device-center does not set, so it is not changed";
+const TIMER_NOT_KEPT: &str =
+    "device-center could not keep what the power-off timer says now, so it is not changed";
 const NOT_KEPT: &str =
     "device-center could not keep what this tap or hold does now, so it is not changed";
 const NO_GROUP: &str =
@@ -119,6 +127,7 @@ pub(crate) async fn run_edifier_model(
         noise_named: false,
         touch: None,
         capability_seen: false,
+        timer: None,
         kept,
     };
     session.run().instrument(span).await
@@ -142,8 +151,8 @@ struct Write {
     due: Instant,
     /// The setting was asked for again after the device's answer to the change.
     asked: bool,
-    /// A tap or hold is read once more before its change goes out: what it is to do then.
-    fresh: Option<TouchAction>,
+    /// A tap, a hold or the timer is read once more before its change goes out, which has not gone yet.
+    fresh: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -172,7 +181,9 @@ struct Session {
     touch: Option<u8>,
     /// The capability answer came on this link.
     capability_seen: bool,
-    /// Where what a tap did before a change is kept.
+    /// The menu of the power-off timer that the capability answer named.
+    timer: Option<u8>,
+    /// Where what a tap or the timer said before a change is kept.
     kept: Curves,
 }
 
@@ -231,6 +242,7 @@ impl Session {
         .into_iter()
         .flatten()
         .chain(touched)
+        .chain(self.timer.map(|_| Request::Timer))
         .collect()
     }
 
@@ -326,6 +338,7 @@ impl Session {
                 not_read_yet(&mut e.sound_mode);
                 not_read_yet(&mut e.equalizer);
                 not_read_yet(&mut e.ldac);
+                not_read_yet(&mut e.power_off);
                 for one in &mut e.touch {
                     not_read_yet(&mut one.reading);
                 }
@@ -360,6 +373,7 @@ impl Session {
                     no_reply(&mut e.sound_mode);
                     no_reply(&mut e.equalizer);
                     no_reply(&mut e.ldac);
+                    no_reply(&mut e.power_off);
                     for one in &mut e.touch {
                         no_reply(&mut one.reading);
                     }
@@ -392,7 +406,8 @@ impl Session {
         let message = decode_for(&self.protocol, frame);
         self.initialised |= !matches!(message, Message::Other(_));
         match message {
-            Message::Other(_) => {}
+            // The timer is asked after its change whether or not that is answered.
+            Message::Other(_) | Message::TimerSet => {}
             Message::Plain { about, first } => self.sent_plain(about, first),
             Message::DeviceState(batteries) => {
                 // Headphones that are asked for one battery have no left, right and case.
@@ -417,6 +432,9 @@ impl Session {
                     self.readings(|e| e.touch.clear());
                 }
                 self.name_touch(said.and_then(|c| c.touch));
+                if let Some(said) = said {
+                    self.name_timer(said.timer);
+                }
                 self.capability(said.and_then(|c| c.noise));
             }
             Message::Touch(said) => self.touched(said, answer).await?,
@@ -427,6 +445,7 @@ impl Session {
                     self.taken(question).await?;
                 }
             }
+            Message::Timer(minutes) => self.timer_said(minutes, answer).await?,
             Message::SoundModeSet => self.taken(Request::SoundMode).await?,
             Message::EqualizerSet => self.taken(Request::Equalizer).await?,
             Message::Version(numbers) => {
@@ -527,7 +546,9 @@ impl Session {
             EdifierSetting::NoiseControl(_)
             | EdifierSetting::Equalizer(_)
             | EdifierSetting::Touch(..)
-            | EdifierSetting::PutBackTouch(_) => None,
+            | EdifierSetting::PutBackTouch(_)
+            | EdifierSetting::PowerOffTimer(_)
+            | EdifierSetting::PutBackPowerOffTimer => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.sound_mode);
     }
@@ -543,7 +564,9 @@ impl Session {
             EdifierSetting::NoiseControl(_)
             | EdifierSetting::SoundMode(_)
             | EdifierSetting::Touch(..)
-            | EdifierSetting::PutBackTouch(_) => None,
+            | EdifierSetting::PutBackTouch(_)
+            | EdifierSetting::PowerOffTimer(_)
+            | EdifierSetting::PutBackPowerOffTimer => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.equalizer);
     }
@@ -572,7 +595,9 @@ impl Session {
             EdifierSetting::SoundMode(_)
             | EdifierSetting::Equalizer(_)
             | EdifierSetting::Touch(..)
-            | EdifierSetting::PutBackTouch(_) => None,
+            | EdifierSetting::PutBackTouch(_)
+            | EdifierSetting::PowerOffTimer(_)
+            | EdifierSetting::PutBackPowerOffTimer => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.noise_control);
     }
@@ -662,9 +687,13 @@ impl Session {
             });
         let (wanted, fresh) = match self.write.as_ref() {
             Some(w) => match w.change {
-                EdifierSetting::Touch(g, action) if g == gesture => (Some(action), w.fresh),
+                EdifierSetting::Touch(g, action) if g == gesture => {
+                    (Some(action), w.fresh.then_some(action))
+                }
                 EdifierSetting::Touch(..)
                 | EdifierSetting::PutBackTouch(_)
+                | EdifierSetting::PowerOffTimer(_)
+                | EdifierSetting::PutBackPowerOffTimer
                 | EdifierSetting::NoiseControl(_)
                 | EdifierSetting::SoundMode(_)
                 | EdifierSetting::Equalizer(_) => (None, None),
@@ -724,7 +753,7 @@ impl Session {
         } else {
             self.tap_at(at, |one| keep_pending(&mut one.reading, value, freshness));
             if let Some(write) = self.write.as_mut() {
-                write.fresh = None;
+                write.fresh = false;
             }
             self.show_before(at, group, gesture, value);
             self.send(Request::SetTouch {
@@ -804,6 +833,9 @@ impl Session {
                     group: self.touch_row(gesture)?.0,
                     gesture,
                 }
+            }
+            EdifierSetting::PowerOffTimer(_) | EdifierSetting::PutBackPowerOffTimer => {
+                Request::Timer
             }
         })
     }
@@ -899,13 +931,10 @@ impl Session {
             }
         };
         let now = Instant::now();
-        let fresh = match change {
-            EdifierSetting::Touch(_, action) => Some(action),
-            EdifierSetting::PutBackTouch(_)
-            | EdifierSetting::NoiseControl(_)
-            | EdifierSetting::SoundMode(_)
-            | EdifierSetting::Equalizer(_) => None,
-        };
+        let fresh = matches!(
+            change,
+            EdifierSetting::Touch(..) | EdifierSetting::PowerOffTimer(_)
+        );
         self.write = Some(Write {
             change,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
@@ -923,6 +952,9 @@ impl Session {
                     return Ok(());
                 };
                 Request::Touch { group, gesture }
+            }
+            EdifierSetting::PowerOffTimer(_) | EdifierSetting::PutBackPowerOffTimer => {
+                Request::Timer
             }
         };
         self.send(request).await
@@ -964,6 +996,14 @@ impl Session {
                     row.is_some_and(|(_, r)| r.settable(action).is_some()),
                 )
             }
+            EdifierSetting::PowerOffTimer(minutes) => (
+                TIMER,
+                "changing the power-off timer to this",
+                self.timer.is_some(),
+                self.takes_minutes(minutes),
+            ),
+            // Turned into a change of the timer above.
+            EdifierSetting::PutBackPowerOffTimer => (TIMER, "putting it back", false, false),
         }
     }
 
@@ -984,6 +1024,17 @@ impl Session {
             return Err(ApiError::StateUnknown {
                 feature: "touch controls",
             });
+        }
+        if matches!(
+            change,
+            EdifierSetting::PowerOffTimer(_) | EdifierSetting::PutBackPowerOffTimer
+        ) && p.asks_group
+            && !self.capability_seen
+        {
+            return Err(ApiError::StateUnknown { feature: TIMER });
+        }
+        if change == EdifierSetting::PutBackPowerOffTimer {
+            change = self.old_timer()?;
         }
         if let EdifierSetting::PutBackTouch(gesture) = change {
             let before = self.state.borrow().edifier.as_ref().and_then(|e| {
@@ -1023,7 +1074,12 @@ impl Session {
                         None => Some(Err(ApiError::StateUnknown { feature })),
                     }
                 }
-                EdifierSetting::PutBackTouch(_) => Some(Err(ApiError::StateUnknown { feature })),
+                EdifierSetting::PowerOffTimer(v) => {
+                    start_and_ask(&mut e.power_off, v, now, feature)
+                }
+                EdifierSetting::PutBackTouch(_) | EdifierSetting::PutBackPowerOffTimer => {
+                    Some(Err(ApiError::StateUnknown { feature }))
+                }
             }
             .unwrap_or(Err(ApiError::FeatureNotOnModel {
                 feature,
@@ -1060,7 +1116,12 @@ impl Session {
         };
         let change = write.change;
         // The read before a change got no answer: nothing was sent.
-        if write.fresh.is_some() {
+        if write.fresh && matches!(change, EdifierSetting::PowerOffTimer(_)) {
+            self.readings(|e| e.power_off = Reading::Error(ReadError::NoReply));
+            self.fail(ApiError::StateUnknown { feature: TIMER });
+            return;
+        }
+        if write.fresh {
             if let EdifierSetting::Touch(gesture, _) = change {
                 self.readings(|e| {
                     for one in e.touch.iter_mut().filter(|t| t.gesture == gesture) {
@@ -1081,6 +1142,9 @@ impl Session {
                 for one in e.touch.iter_mut().filter(|t| t.gesture == gesture) {
                     update(&mut one.reading, time_out);
                 }
+            }
+            EdifierSetting::PowerOffTimer(_) | EdifierSetting::PutBackPowerOffTimer => {
+                update(&mut e.power_off, time_out);
             }
         });
         self.conclude(WriteOutcome::NotConfirmed);
@@ -1141,6 +1205,7 @@ async fn wait_for(due: Option<Instant>) {
     }
 }
 
+mod power_off;
 mod values;
 
 #[cfg(test)]

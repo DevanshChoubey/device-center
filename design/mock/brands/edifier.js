@@ -65,6 +65,18 @@ KIT.brand({
         { type: "choice", key: "tapr", title: "Right earbud, double tap", value: "Next track",
           options: [["Monitor mode"], ["Play or pause"], ["Next track"], ["Volume down"], ["Voice assistant"]] }] }],
       note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: touch controls. A change counts only when the earbuds confirm it." }; }
+  }, {
+    // A listed model whose answer names a menu of the power-off timer.
+    id: "edifier-timer", name: "Night Buds", model: "X3 Lite", brand: "Edifier", cls: "earbuds", tone: "#c98a8a",
+    parts: [{ key: "l", label: "Left", pct: 57 }, { key: "r", label: "Right", pct: 60 }, { key: "c", label: "Case", pct: 35 }],
+    about: { firmware: "1.0.0" },
+    page: () => { const changed = !!fv("edifier-timer.timerbefore", ""); return { groups: [
+      { title: "Power", rows: [
+        { type: "choice", key: "off", title: "Turn off after", value: changed ? "60 minutes" : "30 minutes",
+          options: [["Never"], ["10 minutes"], ["20 minutes"], ["30 minutes"], ["60 minutes"], ["90 minutes"]] },
+        changed && { type: "choice", key: "off-before", title: "Turn off after, before the first change", value: "", offer: true,
+          options: [["Put back: 30 minutes"]] }] }],
+      note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: power-off timer. A change counts only when the earbuds confirm it." }; }
   }],
   scenes: {
     "edifier": ["Noise cancelling, model not known", { dev: "edifier" }],
@@ -83,6 +95,8 @@ KIT.brand({
     "edifier-hp": ["A named model", { dev: "edifier-hp" }],
     "edifier-hp-wait": ["Named model, sound mode waiting", { dev: "edifier-hp", f: { sound: "Music>Game" } }],
     "edifier-hp-failed": ["Named model, equalizer not confirmed", { dev: "edifier-hp", f: { eq: "Classic!Rock" } }],
+    "edifier-timer": ["Power-off timer", { dev: "edifier-timer" }],
+    "edifier-timer-before": ["Power-off timer after a change", { dev: "edifier-timer", f: { timerbefore: "1" } }],
     "edifier-six": ["Six noise control modes", { dev: "edifier-six" }],
     "edifier-adaptive": ["Six modes with Adaptive", { dev: "edifier-adaptive" }]
   }
