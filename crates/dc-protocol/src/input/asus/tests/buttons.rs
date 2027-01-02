@@ -141,16 +141,48 @@ fn a_change_the_mouse_does_not_keep_is_said_and_not_stored() {
     assert_eq!(mouse.changes, [bytes("51 21 00 00 e5 01 f2 01")]);
 }
 
+/// The buttons hold what was asked, but the mouse did not say that it stored it: it may be gone after unplugging.
+#[test]
+fn a_change_whose_storing_is_not_answered_is_not_confirmed() {
+    for said in ["ff aa", ""] {
+        let mut mouse = mouse();
+        let mut backup = copy(&mut mouse);
+        mouse.save = Some(said);
+        let to = KeyChange::Mouse(MouseButton::Middle);
+        let outcome = change(&mut mouse, &mut backup, 4, to);
+        assert!(
+            matches!(outcome, KeyOutcome::NotConfirmed(_)),
+            "{said:?}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_stored_after_the_profile_was_switched() {
+    let mut mouse = mouse();
+    let mut backup = copy(&mut mouse);
+    mouse.switches = Some(1);
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 4, to);
+    assert!(
+        matches!(outcome, KeyOutcome::NotConfirmed(_)),
+        "{outcome:?}"
+    );
+    assert!(!mouse.changes.contains(&bytes("50 03")));
+}
+
 #[test]
 fn a_helper_that_says_nothing_to_a_change_still_reads_what_is_there() {
     let mut mouse = mouse();
     let mut backup = copy(&mut mouse);
     mouse.listener = Listener::QuestionsOnly;
     let to = KeyChange::Function(MouseFunction::DpiNext);
+    // Whether it was stored is then not known.
     assert!(matches!(
         change(&mut mouse, &mut backup, 2, to),
-        KeyOutcome::Confirmed(_)
+        KeyOutcome::NotConfirmed(_)
     ));
+    assert_eq!(mouse.changes.last(), Some(&bytes("50 03")));
 }
 
 #[test]

@@ -75,6 +75,10 @@ struct Mouse {
     changes: Vec<Vec<u8>>,
     /// Every question.
     asked: Vec<Vec<u8>>,
+    /// What it says to `50 03` instead of repeating it: nothing at all, or that it does not.
+    save: Option<&'static str>,
+    /// The person switches to this profile on the mouse while a button is written.
+    switches: Option<u8>,
 }
 
 impl Mouse {
@@ -99,6 +103,8 @@ impl Mouse {
             waking: 0,
             changes: Vec::new(),
             asked: Vec::new(),
+            save: None,
+            switches: None,
         }
     }
 
@@ -188,6 +194,22 @@ impl Mouse {
                 self.changes.push(body[..end].to_vec());
                 if !self.forgetful {
                     self.keep(body);
+                }
+                if body.starts_with(&[0x51, 0x21])
+                    && let Some(profile) = self.switches
+                {
+                    *self.at([0x12, 0, 0], 10) = profile;
+                }
+                if body.starts_with(&[0x50, 0x03])
+                    && let Some(said) = self.save
+                {
+                    let mut said = bytes(said);
+                    if said.is_empty() {
+                        return said;
+                    }
+                    said.resize(report.len() - 1, 0);
+                    said.insert(0, number);
+                    return said;
                 }
                 if self.listener == Listener::QuestionsOnly {
                     return Vec::new();

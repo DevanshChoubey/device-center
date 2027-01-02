@@ -327,6 +327,8 @@ enum At {
     Profile,
     Buttons,
     Write,
+    /// Which profile is in use, asked once more before the change is stored.
+    Check,
     Store,
     /// Reading once more after the change was stored.
     Stored,
@@ -350,6 +352,8 @@ pub(in crate::input) struct Buttons {
     rest: Option<Duration>,
     pending: Option<Pending>,
     outcome: Option<KeyOutcome>,
+    /// Whether the mouse said that it stored the change.
+    saved: bool,
 }
 
 impl Buttons {
@@ -368,6 +372,7 @@ impl Buttons {
             rest: None,
             pending: None,
             outcome: None,
+            saved: false,
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -553,9 +558,9 @@ impl Buttons {
         }
         let there = differing(&self.asked, &reading.raw).is_empty();
         if there && self.at == At::Buttons {
-            // Only what the mouse confirms is stored.
-            self.at = At::Store;
-            return self.ask(Ask::change(SAVE, Vec::new()));
+            // Only what the mouse confirms is stored, and only in the profile that was changed.
+            self.at = At::Check;
+            return self.ask(Ask::question(PROFILE, 0));
         }
         if there || self.rounds >= ROUNDS {
             return self.compare(reading);
@@ -640,13 +645,17 @@ impl Buttons {
         let silent = *heard == Heard::Silence;
         let repeated = matches!(heard, Heard::Value(_)) || silent && carries_a_keyboard(self.model);
         self.rest = Some(settled(!silent));
+        if self.at == At::Store {
+            // Here silence does not count, also where a change is never answered: what is stored cannot be read.
+            self.saved = matches!(heard, Heard::Value(_));
+        }
         match self.at {
             At::Write if repeated => self.write_next(),
             At::Write => {
                 self.writes.clear();
                 self.look();
             }
-            At::Receiver | At::Profile | At::Buttons | At::Store | At::Stored => {
+            At::Receiver | At::Profile | At::Buttons | At::Check | At::Store | At::Stored => {
                 self.look();
                 self.at = At::Stored;
             }
@@ -660,6 +669,9 @@ impl Buttons {
         }
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
+        } else if self.rounds > 0 && !self.saved {
+            // The mouse does what was asked, and may forget it when it loses power.
+            KeyOutcome::NotConfirmed(ReadError::NoReply)
         } else if self.rounds > 0 {
             KeyOutcome::Confirmed(reading)
         } else {
@@ -671,6 +683,13 @@ impl Buttons {
         if what == PAIRS {
             let mouse = paired(answer).and_then(behind_omni).and_then(traits);
             return self.mouse(mouse);
+        }
+        if what == PROFILE && self.at == At::Check {
+            if answer.get(10) != Some(&self.profile) {
+                return self.end(self.broken_off(ReadError::NotReported));
+            }
+            self.at = At::Store;
+            return self.ask(Ask::change(SAVE, Vec::new()));
         }
         if what == PROFILE {
             return self.take_profile(answer);
