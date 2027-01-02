@@ -1,8 +1,8 @@
-SHA256SUMS is an unchanged copy of the file published with release v0.1.19:
-https://github.com/DevanshChoubey/device-center/releases/download/v0.1.19/SHA256SUMS
-Read: 2026-12-22
+SHA256SUMS is an unchanged copy of the file published with release v0.1.20:
+https://github.com/DevanshChoubey/device-center/releases/download/v0.1.20/SHA256SUMS
+Read: 2026-12-24
 Its own sha256, from the GitHub release API:
-986f3aac51cf6b0d299ecf0d84a97e76f13fc038f5896092502019097b99ed40
+3f7879a00b9013048e8c918b854fe5a582f53e809637310c229258baf9eb4343
 The API gives the same sha256 as this file for each of the 11 files listed in it.
 
 The Flatpak, AUR and RPM manifests take their checksums from here;
